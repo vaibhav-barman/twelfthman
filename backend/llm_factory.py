@@ -1,0 +1,553 @@
+"""Multi-provider LLM factory with Gemini-first ordered fallback chain.
+
+Provider precedence (NO OpenAI provider):
+  1. PRIMARY:    Gemini "Hydrogen" (langchain-google-genai)
+  2. FALLBACK 1: Gemini 3.5 Flash Lite (langchain-google-genai)
+  3. FALLBACK 2: Groq (langchain-groq)
+  4. FALLBACK 3: NVIDIA NIM (langchain-nvidia-ai-endpoints)
+
+Every call uses LangChain `.with_fallbacks()`, applies `.with_structured_output(...)`
+to EACH model BEFORE chaining, fails over on 429/5xx/timeouts/empty/blocked/validation
+errors, and records `provider_used`, `model_used`, and `fallbacks_tried`.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
+from dataclasses import dataclass, field
+from typing import Any, Callable, Generic, Literal, TypeVar
+
+from langchain_core.messages import BaseMessage, SystemMessage
+from langchain_core.runnables import Runnable, RunnableLambda
+from pydantic import BaseModel, ValidationError
+
+from backend.config import Settings, get_settings
+from backend.models import FallbackAttempt, LlmHealthResponse, ProviderHealthItem
+
+logger = logging.getLogger("twelfthman.llm_factory")
+
+T = TypeVar("T")
+
+SUPPORTED_GEMINI_MODELS = [
+    "gemini-4-hydrogen",
+    "gemini-3.5-flash-lite",
+]
+
+SUPPORTED_GROQ_MODELS = [
+    "openai/gpt-oss-120b",
+    "openai/gpt-oss-20b",
+    "qwen/qwen3.8-27b",
+]
+
+SUPPORTED_NVIDIA_MODELS = [
+    "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    "nvidia/nemotron-3.5-lightning-30b-a3b",
+    "nvidia/nemotron-3-ultra-550b-a55b",
+    "deepseek-ai/deepseek-v4.1-flash",
+    "moonshotai/kimi-k3.1-pro",
+    "z-ai/glm-5.3-flash",
+]
+
+BLOCKED_FINISH_REASONS = {
+    "SAFETY",
+    "RECITATION",
+    "PROHIBITED_CONTENT",
+    "BLOCKLIST",
+    "SPII",
+    "CONTENT_FILTER",
+}
+
+
+class EmptyOrBlockedResponseError(RuntimeError):
+    """Raised when an LLM returns an empty string or safety-blocked response."""
+
+
+class AllProvidersFailedError(RuntimeError):
+    """Raised when every configured LLM provider in the fallback chain fails."""
+
+    def __init__(
+        self,
+        message: str,
+        fallbacks_tried: list[FallbackAttempt] | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.fallbacks_tried = fallbacks_tried or []
+
+
+@dataclass
+class ProviderSpec:
+    """Declarative specification for one provider slot in the fallback chain."""
+
+    name: str
+    display_label: str
+    model_id: str
+    fast_model_id: str
+    env_var: str
+    active: bool
+    supported_models: list[str]
+    builder: Callable[[str, float, int], Runnable] | None = None
+
+
+@dataclass
+class LLMInvocationResult(Generic[T]):
+    """Value plus provider telemetry returned from every LLM call."""
+
+    output: T
+    provider_used: str
+    model_used: str
+    fallbacks_tried: list[FallbackAttempt] = field(default_factory=list)
+
+
+def _extract_text_and_validate(response: Any) -> str:
+    """Validate an unstructured LLM response is neither blocked nor empty."""
+    if response is None:
+        raise EmptyOrBlockedResponseError("LLM returned None.")
+
+    if isinstance(response, BaseMessage):
+        meta = getattr(response, "response_metadata", {}) or {}
+        finish_reason = str(
+            meta.get("finish_reason")
+            or meta.get("prompt_feedback", {}).get("block_reason")
+            or ""
+        ).upper()
+        if finish_reason in BLOCKED_FINISH_REASONS:
+            raise EmptyOrBlockedResponseError(
+                f"LLM response blocked (finish_reason={finish_reason})."
+            )
+        content = response.content
+        if isinstance(content, list):
+            parts: list[str] = []
+            for block in content:
+                if isinstance(block, str):
+                    parts.append(block)
+                elif isinstance(block, dict) and block.get("text"):
+                    parts.append(str(block["text"]))
+            text = "\n".join(parts).strip()
+        else:
+            text = str(content or "").strip()
+    elif isinstance(response, str):
+        text = response.strip()
+    else:
+        text = str(response).strip()
+
+    if not text:
+        raise EmptyOrBlockedResponseError("LLM returned empty content.")
+    return text
+
+
+def _validate_structured(response: Any, schema: type[BaseModel]) -> BaseModel:
+    """Strictly verify structured output conforms to the Pydantic schema."""
+    if response is None:
+        raise EmptyOrBlockedResponseError(
+            f"Structured call returned None for schema {schema.__name__}."
+        )
+    if isinstance(response, schema):
+        return response
+    if isinstance(response, dict):
+        return schema.model_validate(response)
+    if isinstance(response, BaseModel):
+        return schema.model_validate(response.model_dump())
+    raise ValidationError.from_exception_data(
+        schema.__name__,
+        [
+            {
+                "type": "model_type",
+                "loc": (),
+                "input": response,
+                "ctx": {"class_name": schema.__name__},
+            }
+        ],
+    )
+
+
+def _build_google_model(
+    api_key: str, model_id: str, timeout: float, max_retries: int
+) -> Runnable:
+    from langchain_google_genai import ChatGoogleGenerativeAI
+
+    return ChatGoogleGenerativeAI(
+        model=model_id,
+        google_api_key=api_key,
+        timeout=timeout,
+        max_retries=min(max_retries, 1),
+        temperature=0.1,
+    )
+
+
+def _build_groq_model(
+    api_key: str, model_id: str, timeout: float, max_retries: int
+) -> Runnable:
+    from langchain_groq import ChatGroq
+
+    return ChatGroq(
+        model_name=model_id,
+        groq_api_key=api_key,
+        request_timeout=timeout,
+        max_retries=min(max_retries, 1),
+        temperature=0.1,
+    )
+
+
+def _extract_json_object(raw_text: str) -> dict[str, Any]:
+    """Extract the first valid JSON object from an LLM text response."""
+    cleaned = raw_text.strip()
+    fence_match = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", cleaned, re.DOTALL)
+    if fence_match:
+        cleaned = fence_match.group(1).strip()
+    try:
+        parsed = json.loads(cleaned)
+        if isinstance(parsed, dict):
+            return parsed
+    except json.JSONDecodeError:
+        pass
+    start = cleaned.find("{")
+    end = cleaned.rfind("}")
+    if start != -1 and end != -1 and end > start:
+        parsed = json.loads(cleaned[start : end + 1])
+        if isinstance(parsed, dict):
+            return parsed
+    raise ValueError(f"Could not extract valid JSON object from response: {raw_text[:200]}")
+
+
+def _build_nvidia_model(
+    api_key: str, model_id: str, timeout: float, max_retries: int
+) -> Runnable:
+    from langchain_nvidia_ai_endpoints import ChatNVIDIA
+
+    _ = (timeout, max_retries)  # Enforced in wrapper executor for ChatNVIDIA
+
+    class _NvidiaStructuredCompatibleChat(ChatNVIDIA):
+        """ChatNVIDIA subclass supporting modern NIM reasoning models without legacy guided_json."""
+
+        def with_structured_output(  # type: ignore[override]
+            self,
+            schema: type[BaseModel],
+            **kwargs: Any,
+        ) -> Runnable:
+            _ = kwargs
+            json_schema = json.dumps(schema.model_json_schema())
+            instruction = SystemMessage(
+                content=(
+                    "You MUST return ONLY a single valid JSON object conforming strictly "
+                    f"to this JSON schema (no markdown fences, no commentary): {json_schema}"
+                )
+            )
+
+            def _run(payload: Any) -> BaseModel:
+                msgs = list(payload) if isinstance(payload, list) else [payload]
+                response = self.invoke([instruction, *msgs])
+                text = _extract_text_and_validate(response)
+                data = _extract_json_object(text)
+                return schema.model_validate(data)
+
+            return RunnableLambda(_run)
+
+    return _NvidiaStructuredCompatibleChat(
+        model=model_id,
+        api_key=api_key,
+        temperature=0.1,
+        max_completion_tokens=2048,
+    )
+
+
+class LLMFactory:
+    """Constructs and executes ordered multi-provider LangChain fallback chains."""
+
+    def __init__(
+        self,
+        settings: Settings | None = None,
+        custom_providers: list[ProviderSpec] | None = None,
+    ) -> None:
+        self._settings = settings or get_settings()
+        self._timeout = max(1.0, float(self._settings.llm_timeout_seconds))
+        self._max_retries = max(0, min(1, int(self._settings.llm_max_retries)))
+
+        if custom_providers is not None:
+            self._providers = custom_providers
+        else:
+            self._providers = self._discover_providers()
+
+        self._log_startup_status()
+
+    def _discover_providers(self) -> list[ProviderSpec]:
+        s = self._settings
+        google_key = s.resolved_google_api_key
+        groq_key = s.resolved_groq_api_key
+        nvidia_key = s.resolved_nvidia_api_key
+
+        return [
+            ProviderSpec(
+                name="gemini_primary",
+                display_label=f"Gemini Primary ({s.gemini_primary_model})",
+                model_id=s.gemini_primary_model,
+                fast_model_id=s.gemini_primary_model,
+                env_var="GOOGLE_API_KEY / GEMINI_API_KEY",
+                active=bool(google_key),
+                supported_models=SUPPORTED_GEMINI_MODELS,
+                builder=(
+                    (lambda m, t, r, k=google_key: _build_google_model(k, m, t, r))
+                    if google_key
+                    else None
+                ),
+            ),
+            ProviderSpec(
+                name="gemini_secondary",
+                display_label=f"Gemini Flash-Lite ({s.gemini_secondary_model})",
+                model_id=s.gemini_secondary_model,
+                fast_model_id=s.gemini_secondary_model,
+                env_var="GOOGLE_API_KEY / GEMINI_API_KEY",
+                active=bool(google_key),
+                supported_models=SUPPORTED_GEMINI_MODELS,
+                builder=(
+                    (lambda m, t, r, k=google_key: _build_google_model(k, m, t, r))
+                    if google_key
+                    else None
+                ),
+            ),
+            ProviderSpec(
+                name="groq",
+                display_label=f"Groq ({s.groq_model})",
+                model_id=s.groq_model,
+                fast_model_id=s.groq_fast_model,
+                env_var="GROQ_API_KEY",
+                active=bool(groq_key),
+                supported_models=SUPPORTED_GROQ_MODELS,
+                builder=(
+                    (lambda m, t, r, k=groq_key: _build_groq_model(k, m, t, r))
+                    if groq_key
+                    else None
+                ),
+            ),
+            ProviderSpec(
+                name="nvidia_nim",
+                display_label=f"NVIDIA NIM ({s.nvidia_model})",
+                model_id=s.nvidia_model,
+                fast_model_id=s.nvidia_fast_model,
+                env_var="NVIDIA_API_KEY",
+                active=bool(nvidia_key),
+                supported_models=SUPPORTED_NVIDIA_MODELS,
+                builder=(
+                    (lambda m, t, r, k=nvidia_key: _build_nvidia_model(k, m, t, r))
+                    if nvidia_key
+                    else None
+                ),
+            ),
+        ]
+
+    def _log_startup_status(self) -> None:
+        active = [f"{p.name}:{p.model_id}" for p in self._providers if p.active]
+        skipped = [p.name for p in self._providers if not p.active]
+        logger.info(
+            "TWELFTHMAN LLM fallback chain initialized | active=%s | skipped=%s | timeout=%.1fs | max_retries=%d",
+            active or ["NONE"],
+            skipped or ["NONE"],
+            self._timeout,
+            self._max_retries,
+        )
+
+    def _ordered_active_specs(
+        self, tier: Literal["primary", "fast"]
+    ) -> list[tuple[ProviderSpec, str]]:
+        """Return active (ProviderSpec, chosen_model_id) pairs in priority order."""
+        active = [p for p in self._providers if p.active and p.builder is not None]
+        if tier == "primary":
+            return [(p, p.model_id) for p in active]
+
+        # Fast tier prioritizes cheap/low-latency models first (Flash-Lite -> Groq fast -> NIM fast -> Gemini Primary)
+        fast_priority = ["gemini_secondary", "groq", "nvidia_nim", "gemini_primary"]
+        by_name = {p.name: p for p in active}
+        ordered: list[tuple[ProviderSpec, str]] = []
+        for name in fast_priority:
+            if name in by_name:
+                spec = by_name[name]
+                ordered.append((spec, spec.fast_model_id))
+        # Preserve any custom/extra providers used in unit tests
+        for spec in active:
+            if spec.name not in fast_priority:
+                ordered.append((spec, spec.fast_model_id))
+        return ordered
+
+    def get_health(self) -> LlmHealthResponse:
+        primary_specs = self._ordered_active_specs("primary")
+        fast_specs = self._ordered_active_specs("fast")
+        items = [
+            ProviderHealthItem(
+                order=idx + 1,
+                provider=spec.name,
+                model=spec.model_id,
+                fast_model=spec.fast_model_id,
+                active=spec.active,
+                env_var=spec.env_var,
+                supported_models=spec.supported_models,
+            )
+            for idx, spec in enumerate(self._providers)
+        ]
+        return LlmHealthResponse(
+            status="ready" if primary_specs else "degraded_no_llm",
+            active_count=len(primary_specs),
+            primary_order=[f"{s.name} ({m})" for s, m in primary_specs],
+            fast_order=[f"{s.name} ({m})" for s, m in fast_specs],
+            providers=items,
+        )
+
+    def _build_wrapped_chain(
+        self,
+        *,
+        tier: Literal["primary", "fast"],
+        schema: type[BaseModel] | None,
+        call_state: dict[str, Any],
+    ) -> Runnable:
+        """Build a LangChain `.with_fallbacks()` chain with per-model structured output."""
+        specs = self._ordered_active_specs(tier)
+        if not specs:
+            raise AllProvidersFailedError(
+                "No LLM providers are configured with valid API keys.",
+                fallbacks_tried=[],
+            )
+
+        wrapped_runnables: list[Runnable] = []
+
+        for spec, chosen_model_id in specs:
+            assert spec.builder is not None
+            base_model = spec.builder(chosen_model_id, self._timeout, self._max_retries)
+
+            # CRITICAL REQUIREMENT: Apply `.with_structured_output(schema)` to EACH
+            # model BEFORE chaining with `.with_fallbacks(...)`.
+            if schema is not None:
+                target_runnable = base_model.with_structured_output(schema)
+            else:
+                target_runnable = base_model
+
+            def _make_step(
+                provider_name: str,
+                model_name: str,
+                runnable: Runnable,
+            ) -> Runnable:
+                def _invoke_with_guardrails(payload: Any) -> Any:
+                    try:
+                        with ThreadPoolExecutor(max_workers=1) as pool:
+                            future = pool.submit(runnable.invoke, payload)
+                            try:
+                                raw = future.result(timeout=self._timeout + 1.5)
+                            except FuturesTimeoutError as exc:
+                                raise TimeoutError(
+                                    f"Provider {provider_name} ({model_name}) timed out after {self._timeout}s"
+                                ) from exc
+
+                        if schema is not None:
+                            validated = _validate_structured(raw, schema)
+                        else:
+                            validated = _extract_text_and_validate(raw)
+
+                        call_state["provider_used"] = provider_name
+                        call_state["model_used"] = model_name
+                        return validated
+                    except Exception as exc:
+                        short_err = f"{type(exc).__name__}: {str(exc)[:220]}"
+                        logger.warning(
+                            "LLM failover triggered on %s (%s): %s",
+                            provider_name,
+                            model_name,
+                            short_err,
+                        )
+                        call_state["fallbacks_tried"].append(
+                            FallbackAttempt(
+                                provider=provider_name,
+                                model=model_name,
+                                error=short_err,
+                            )
+                        )
+                        raise
+
+                return RunnableLambda(_invoke_with_guardrails)
+
+            wrapped_runnables.append(
+                _make_step(spec.name, chosen_model_id, target_runnable)
+            )
+
+        primary = wrapped_runnables[0]
+        if len(wrapped_runnables) == 1:
+            return primary
+        return primary.with_fallbacks(
+            wrapped_runnables[1:], exceptions_to_handle=(Exception,)
+        )
+
+    def invoke_text(
+        self,
+        messages: list[Any],
+        *,
+        tier: Literal["primary", "fast"] = "primary",
+    ) -> LLMInvocationResult[str]:
+        """Invoke the ordered fallback chain for a validated plain-text response."""
+        call_state: dict[str, Any] = {
+            "provider_used": "",
+            "model_used": "",
+            "fallbacks_tried": [],
+        }
+        chain = self._build_wrapped_chain(
+            tier=tier, schema=None, call_state=call_state
+        )
+        try:
+            text: str = chain.invoke(messages)
+        except Exception as exc:
+            raise AllProvidersFailedError(
+                f"All configured LLM providers failed: {exc}",
+                fallbacks_tried=call_state["fallbacks_tried"],
+            ) from exc
+
+        return LLMInvocationResult(
+            output=text,
+            provider_used=call_state["provider_used"],
+            model_used=call_state["model_used"],
+            fallbacks_tried=call_state["fallbacks_tried"],
+        )
+
+    def invoke_structured(
+        self,
+        messages: list[Any],
+        schema: type[T],
+        *,
+        tier: Literal["primary", "fast"] = "primary",
+    ) -> LLMInvocationResult[T]:
+        """Invoke the ordered fallback chain with schema bound BEFORE `.with_fallbacks()`."""
+        call_state: dict[str, Any] = {
+            "provider_used": "",
+            "model_used": "",
+            "fallbacks_tried": [],
+        }
+        chain = self._build_wrapped_chain(
+            tier=tier, schema=schema, call_state=call_state  # type: ignore[arg-type]
+        )
+        try:
+            parsed: T = chain.invoke(messages)
+        except Exception as exc:
+            raise AllProvidersFailedError(
+                f"All configured LLM providers failed structured output ({schema.__name__}): {exc}",
+                fallbacks_tried=call_state["fallbacks_tried"],
+            ) from exc
+
+        return LLMInvocationResult(
+            output=parsed,
+            provider_used=call_state["provider_used"],
+            model_used=call_state["model_used"],
+            fallbacks_tried=call_state["fallbacks_tried"],
+        )
+
+
+# Module-level singleton factory
+_factory_singleton: LLMFactory | None = None
+
+
+def get_llm_factory() -> LLMFactory:
+    global _factory_singleton
+    if _factory_singleton is None:
+        _factory_singleton = LLMFactory()
+    return _factory_singleton
+
+
+def reset_llm_factory() -> None:
+    global _factory_singleton
+    _factory_singleton = None
