@@ -264,6 +264,7 @@ class LLMFactory:
         self._settings = settings or get_settings()
         self._timeout = max(1.0, float(self._settings.llm_timeout_seconds))
         self._max_retries = max(0, min(1, int(self._settings.llm_max_retries)))
+        self._model_cache: dict[tuple[str, str], Runnable] = {}
 
         if custom_providers is not None:
             self._providers = custom_providers
@@ -412,7 +413,12 @@ class LLMFactory:
 
         for spec, chosen_model_id in specs:
             assert spec.builder is not None
-            base_model = spec.builder(chosen_model_id, self._timeout, self._max_retries)
+            cache_key = (spec.name, chosen_model_id)
+            if cache_key not in self._model_cache:
+                self._model_cache[cache_key] = spec.builder(
+                    chosen_model_id, self._timeout, self._max_retries
+                )
+            base_model = self._model_cache[cache_key]
 
             # CRITICAL REQUIREMENT: Apply `.with_structured_output(schema)` to EACH
             # model BEFORE chaining with `.with_fallbacks(...)`.
