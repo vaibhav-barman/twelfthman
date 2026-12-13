@@ -1,0 +1,1 @@
+{"root":["./src/app.tsx","./src/api.ts","./src/main.tsx","./src/types.ts","./src/vite-env.d.ts","./src/components/copilotdrawer.tsx","./src/components/groundingtrace.tsx","./src/components/header.tsx","./src/components/matchtosscenter.tsx","./src/components/savedrosterpanel.tsx","./src/components/swapproposalcard.tsx"],"version":"5.9.3"}

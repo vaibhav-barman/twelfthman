@@ -1,0 +1,210 @@
+export type PlayerRole = 'WK' | 'BAT' | 'AR' | 'BOWL'
+
+export type PlayingXIStatus =
+  | 'CONFIRMED'
+  | 'BENCHED'
+  | 'INJURED'
+  | 'NOT IN PLAYING XI'
+
+export type IntentMode = 'READ_ONLY_QA' | 'ACTION_PROPOSAL'
+export type IntentSubtype = 'POLICY_RAG' | 'PLAYER_ADVISORY' | 'ROSTER_SWAP'
+export type ModeBadge = 'Read-Only Q&A Mode' | 'Human-in-the-Loop Action Mode'
+
+export interface Player {
+  id: string
+  name: string
+  team: 'IND' | 'AUS'
+  role: PlayerRole
+  credits: number
+  playing_xi_status: PlayingXIStatus
+  recent_form_avg: number
+  venue_avg: number
+  batting_style: string
+  bowling_style: string
+  injury_note: string | null
+  is_captain: boolean
+  is_vice_captain: boolean
+  composite_score: number
+  is_flagged: boolean
+}
+
+export interface UserProfile {
+  id: string
+  name: string
+  state: string
+  state_name: string
+  kyc_verified: boolean
+  wallet_balance: number
+  active_contest: string
+  contest_entry_fee: number
+}
+
+export interface PitchReport {
+  venue: string
+  city: string
+  surface: string
+  avg_first_innings_score: number
+  pace_wicket_share_pct: number
+  spin_wicket_share_pct: number
+  dew_factor: string
+  summary: string
+}
+
+export interface TossFeedItem {
+  id: string
+  timestamp: string
+  severity: 'info' | 'warning' | 'alert' | 'success'
+  source: string
+  message: string
+}
+
+export interface MatchInfo {
+  match_id: string
+  title: string
+  series: string
+  format: string
+  home_team: string
+  away_team: string
+  lock_countdown_seconds: number
+  toss_status: string
+  pitch_report: PitchReport
+  toss_feed: TossFeedItem[]
+}
+
+export interface RosterState {
+  user_id: string
+  players: Player[]
+  total_credits_used: number
+  remaining_credits: number
+  credit_cap: number
+  role_counts: Record<PlayerRole, number>
+  team_counts: Record<string, number>
+  flagged_players: Player[]
+  mode_badge: ModeBadge
+  has_unconfirmed_player: boolean
+}
+
+export interface ConstraintCheckSummary {
+  credit_cap_ok: boolean
+  resulting_credits_used: number
+  resulting_credits_left: number
+  role_balance_ok: boolean
+  resulting_role_counts: Record<string, number>
+  max_per_team_ok: boolean
+  resulting_team_counts: Record<string, number>
+  playing_xi_confirmed: boolean
+}
+
+export interface SwapProposal {
+  proposal_id: string
+  user_id: string
+  trigger: 'TOSS_WEBHOOK' | 'USER_CHAT'
+  status: 'PENDING' | 'APPROVED' | 'DISMISSED'
+  out_player: Player
+  in_player: Player
+  credit_impact: number
+  remaining_credits_after: number
+  venue_avg_delta: number
+  form_avg_delta: number
+  composite_score_delta: number
+  constraints: ConstraintCheckSummary
+  explanation: string
+  provider_used: string
+  alternatives: Player[]
+}
+
+export interface FallbackAttempt {
+  provider: string
+  model: string
+  error: string
+}
+
+export interface CitationItem {
+  chunk_id: string
+  section_title: string
+  doc_type: string
+  jurisdiction: string
+  source_file: string
+  rrf_score: number
+  rerank_score: number | null
+  excerpt: string
+}
+
+export interface RagTrace {
+  intent_mode: IntentMode
+  intent_subtype: IntentSubtype
+  router_rationale: string
+  router_provider: string
+  sub_queries: string[]
+  citations: CitationItem[]
+  provider_used: string
+  model_used: string
+  fallbacks_tried: FallbackAttempt[]
+}
+
+export interface AppStateResponse {
+  project_name: string
+  demo_notice: string
+  user: UserProfile
+  match: MatchInfo
+  roster: RosterState
+  pending_proposal: SwapProposal | null
+  available_pool_count: number
+}
+
+export interface ChatResponse {
+  answer: string
+  mode: IntentMode
+  mode_badge: ModeBadge
+  proposal: SwapProposal | null
+  rag_trace: RagTrace
+  roster_mutated: boolean
+}
+
+export interface TossEventResponse {
+  event_id: string
+  affected_saved_roster: boolean
+  player_id: string
+  player_name: string
+  new_status: PlayingXIStatus
+  mode: IntentMode
+  mode_badge: ModeBadge
+  answer: string
+  proposal: SwapProposal | null
+  rag_trace: RagTrace | null
+  state: AppStateResponse
+}
+
+export interface ApproveSwapResponse {
+  success: boolean
+  confirmation_message: string
+  state: AppStateResponse
+}
+
+export interface ProviderHealthItem {
+  order: number
+  provider: string
+  model: string
+  fast_model: string
+  active: boolean
+  env_var: string
+  supported_models: string[]
+}
+
+export interface LlmHealthResponse {
+  status: 'ready' | 'degraded_no_llm'
+  active_count: number
+  primary_order: string[]
+  fast_order: string[]
+  providers: ProviderHealthItem[]
+}
+
+export interface ChatMessage {
+  id: string
+  role: 'user' | 'assistant' | 'system'
+  text: string
+  timestamp: string
+  mode?: IntentMode
+  mode_badge?: ModeBadge
+  rag_trace?: RagTrace | null
+}

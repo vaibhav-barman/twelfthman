@@ -1,0 +1,83 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+  --bg-pitch: #0b1120;
+  --bg-surface: #10182a;
+  --bg-elevated: #141e33;
+  --border-subtle: rgba(148, 163, 184, 0.14);
+  --accent-emerald: #10b981;
+  --accent-gold: #f59e0b;
+  --accent-danger: #ef4444;
+}
+
+@layer base {
+  html,
+  body {
+    background-color: var(--bg-pitch);
+    color: #f1f5f9;
+    font-family: 'Inter', ui-sans-serif, system-ui, -apple-system, sans-serif;
+    caret-color: var(--accent-emerald);
+  }
+
+  *:focus-visible {
+    outline: 2px solid var(--accent-emerald);
+    outline-offset: 2px;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes alertPulseRing {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.42);
+    border-color: rgba(239, 68, 68, 0.78);
+  }
+  50% {
+    box-shadow: 0 0 0 5px rgba(239, 68, 68, 0.08);
+    border-color: rgba(248, 113, 113, 1);
+  }
+}
+
+.injured-pulse-card {
+  animation: alertPulseRing 1.9s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .injured-pulse-card {
+    animation: none;
+    border-color: rgba(239, 68, 68, 0.9);
+  }
+}
+
+details > summary {
+  list-style: none;
+}
+
+details > summary::-webkit-details-marker {
+  display: none;
+}
+
+/* Subtle dark scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.22);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.36);
+}
