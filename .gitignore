@@ -17,11 +17,5 @@ backend/.env
 # Frontend build & dependencies
 frontend/node_modules/
 frontend/dist/
-.DS_Store
-
-backend/.env
-
-# Frontend build & dependencies
-frontend/node_modules/
-frontend/dist/
+*.tsbuildinfo
 .DS_Store
