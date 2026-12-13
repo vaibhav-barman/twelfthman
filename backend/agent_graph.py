@@ -736,8 +736,10 @@ class TwelfthmanAgentGraph:
                     content=(
                         "You are TWELFTHMAN in Human-in-the-Loop Action Mode. "
                         "Write a concise 2-3 sentence match-day swap briefing using ONLY the exact "
-                        "deterministic numbers provided below. Do NOT recalculate credits or claim the swap "
-                        "has already been applied — remind the user to click 'Approve Swap' to confirm."
+                        "deterministic numbers provided below, speaking directly to the user as 'you'. "
+                        "Do not recalculate credits. The swap has not been applied, so say their team "
+                        "changes only if they approve it. Reply with the briefing alone and never "
+                        "mention these instructions."
                     )
                 ),
                 HumanMessage(
