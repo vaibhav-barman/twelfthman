@@ -31,6 +31,7 @@ class IntentSubtype(str, Enum):
     POLICY_RAG = "POLICY_RAG"
     PLAYER_ADVISORY = "PLAYER_ADVISORY"
     ROSTER_SWAP = "ROSTER_SWAP"
+    CONTEST_BOOKING = "CONTEST_BOOKING"
 
 
 class SwapErrorCode(str, Enum):
@@ -44,6 +45,26 @@ class SwapErrorCode(str, Enum):
     ROLE_BALANCE_VIOLATION = "ROLE_BALANCE_VIOLATION"
     NO_ELIGIBLE_REPLACEMENT = "NO_ELIGIBLE_REPLACEMENT"
     NO_PENDING_PROPOSAL = "NO_PENDING_PROPOSAL"
+
+
+class ContestType(str, Enum):
+    HEAD_TO_HEAD = "HEAD_TO_HEAD"
+    MEGA = "MEGA"
+    SMALL_LEAGUE = "SMALL_LEAGUE"
+    FREE = "FREE"
+
+
+class BookingErrorCode(str, Enum):
+    USER_NOT_FOUND = "USER_NOT_FOUND"
+    CONTEST_NOT_FOUND = "CONTEST_NOT_FOUND"
+    KYC_REQUIRED = "KYC_REQUIRED"
+    STATE_RESTRICTED = "STATE_RESTRICTED"
+    INSUFFICIENT_FUNDS = "INSUFFICIENT_FUNDS"
+    CONTEST_FULL = "CONTEST_FULL"
+    CONTEST_LOCKED = "CONTEST_LOCKED"
+    MAX_ENTRIES_REACHED = "MAX_ENTRIES_REACHED"
+    ROSTER_INVALID = "ROSTER_INVALID"
+    NO_PENDING_BOOKING = "NO_PENDING_BOOKING"
 
 
 class Player(BaseModel):
@@ -173,6 +194,68 @@ class SwapResult(BaseModel):
     updated_roster: RosterState | None = None
 
 
+# --- Contest Booking ---
+
+
+class Contest(BaseModel):
+    id: str
+    name: str
+    type: ContestType
+    entry_fee: float = Field(ge=0)
+    prize_pool: float = Field(ge=0)
+    spots_total: int = Field(gt=0)
+    spots_filled: int = Field(ge=0)
+    max_entries_per_user: int = Field(ge=1)
+
+    @computed_field
+    @property
+    def spots_left(self) -> int:
+        return max(0, self.spots_total - self.spots_filled)
+
+
+class ContestEntry(BaseModel):
+    entry_id: str
+    contest_id: str
+    contest_name: str
+    entry_fee: float = Field(ge=0)
+    team_credits_used: float
+    status: Literal["CONFIRMED"] = "CONFIRMED"
+
+
+class EligibilityCheck(BaseModel):
+    code: str
+    label: str
+    passed: bool
+    detail: str
+    blocking: bool = True  # False = warning shown on the card, booking still allowed
+
+
+class BookingProposal(BaseModel):
+    """A staged, NOT yet placed contest entry awaiting explicit user confirmation."""
+
+    proposal_id: str
+    user_id: str
+    status: Literal["PENDING", "CONFIRMED", "CANCELLED"] = "PENDING"
+    contest: Contest
+    entry_fee: float
+    wallet_before: float
+    wallet_after: float
+    team_size: int
+    team_credits_used: float
+    checks: list[EligibilityCheck]
+    explanation: str
+    provider_used: str = "deterministic-engine"
+
+
+class BookingResult(BaseModel):
+    success: bool
+    error_code: BookingErrorCode | None = None
+    error_message: str | None = None
+    confirmation_message: str | None = None
+    entry: ContestEntry | None = None
+    wallet_balance: float | None = None
+
+
 # --- Structured LLM Outputs ---
 
 
@@ -184,14 +267,16 @@ class IntentClassification(BaseModel):
             "READ_ONLY_QA for any question about rules, scoring, state compliance, "
             "withdrawals, KYC, or player recommendations with no lineup mutation requested. "
             "ACTION_PROPOSAL ONLY when the user explicitly commands swapping or replacing "
-            "a player in their saved fantasy roster."
+            "a player in their saved fantasy roster, or commands booking / entering / "
+            "joining a contest (users may call this placing a bet)."
         )
     )
     intent_subtype: IntentSubtype = Field(
         description=(
             "POLICY_RAG for rules/compliance/scoring/KYC questions, "
             "PLAYER_ADVISORY for read-only player stats or backup recommendations, "
-            "ROSTER_SWAP when requesting a concrete roster replacement proposal."
+            "ROSTER_SWAP when requesting a concrete roster replacement proposal, "
+            "CONTEST_BOOKING when commanding a contest entry to be booked."
         )
     )
     rationale: str = Field(
@@ -200,6 +285,13 @@ class IntentClassification(BaseModel):
     target_player_hint: str | None = Field(
         default=None,
         description="Optional player name, ID, or role hint extracted from the user request.",
+    )
+    contest_hint: str | None = Field(
+        default=None,
+        description=(
+            "For CONTEST_BOOKING only: the words describing which contest the user wants "
+            "(e.g. '$10 head-to-head', 'mega', 'free', 'cheapest')."
+        ),
     )
 
 
@@ -271,6 +363,16 @@ class ApproveSwapRequest(BaseModel):
     in_player_id: str | None = None
 
 
+class ConfirmBookingRequest(BaseModel):
+    user_id: str = "usr_901"
+    proposal_id: str
+
+
+class CancelBookingRequest(BaseModel):
+    user_id: str = "usr_901"
+    proposal_id: str | None = None
+
+
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=1500)
     user_id: str = "usr_901"
@@ -281,6 +383,7 @@ class ChatResponse(BaseModel):
     mode: IntentMode
     mode_badge: Literal["Read-Only Q&A Mode", "Human-in-the-Loop Action Mode"]
     proposal: SwapProposal | None = None
+    booking_proposal: BookingProposal | None = None
     rag_trace: RagTrace
     roster_mutated: bool = False
 
@@ -296,6 +399,9 @@ class AppStateResponse(BaseModel):
     roster: RosterState
     pending_proposal: SwapProposal | None = None
     available_pool_count: int
+    contests: list[Contest] = Field(default_factory=list)
+    entries: list[ContestEntry] = Field(default_factory=list)
+    pending_booking: BookingProposal | None = None
 
 
 class ProviderHealthItem(BaseModel):
@@ -314,3 +420,17 @@ class LlmHealthResponse(BaseModel):
     primary_order: list[str]
     fast_order: list[str]
     providers: list[ProviderHealthItem]
+
+
+class ContestListResponse(BaseModel):
+    contests: list[Contest]
+    entries: list[ContestEntry]
+    wallet_balance: float
+
+
+class BookingActionResponse(BaseModel):
+    """Response for /confirm-booking and /cancel-booking."""
+
+    success: bool
+    confirmation_message: str
+    state: AppStateResponse

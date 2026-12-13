@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { Bot, Cpu, Lock, Send, ShieldAlert } from 'lucide-react'
 import type {
+  BookingProposal,
   ChatMessage,
   LlmHealthResponse,
   ModeBadge,
   SwapProposal,
 } from '../types'
+import { BookingProposalCard } from './BookingProposalCard'
 import { GroundingTrace } from './GroundingTrace'
 import { SwapProposalCard } from './SwapProposalCard'
 
@@ -19,12 +21,16 @@ export const DEMO_CHIPS = [
 interface CopilotDrawerProps {
   modeBadge: ModeBadge
   pendingProposal: SwapProposal | null
-  messages: ChatMessage[]
+  pendingBooking: BookingProposal | null
+  messages: (ChatMessage & { isError?: boolean })[]
   llmHealth: LlmHealthResponse | null
   isSending: boolean
   isApproving: boolean
+  bookingBusy: 'confirm' | 'cancel' | null
   onSendMessage: (message: string) => void
   onApproveSwap: () => void
+  onConfirmBooking: () => void
+  onCancelBooking: () => void
 }
 
 function renderGroundedText(text: string) {
@@ -47,19 +53,23 @@ function renderGroundedText(text: string) {
 export function CopilotDrawer({
   modeBadge,
   pendingProposal,
+  pendingBooking,
   messages,
   llmHealth,
   isSending,
   isApproving,
+  bookingBusy,
   onSendMessage,
   onApproveSwap,
+  onConfirmBooking,
+  onCancelBooking,
 }: CopilotDrawerProps) {
   const [draft, setDraft] = useState('')
   const bottomRef = useRef<HTMLDivElement | null>(null)
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
-  }, [messages.length, isSending, pendingProposal?.proposal_id])
+  }, [messages.length, isSending, pendingProposal?.proposal_id, pendingBooking?.proposal_id])
 
   const isActionMode = modeBadge === 'Human-in-the-Loop Action Mode'
 
@@ -178,9 +188,11 @@ export function CopilotDrawer({
               className={`max-w-[95%] rounded-xl px-3 py-2.5 text-xs leading-relaxed ${
                 msg.role === 'user'
                   ? 'bg-emerald-500/15 text-emerald-50 border border-emerald-500/30'
-                  : msg.role === 'system'
-                    ? 'w-full border border-emerald-500/35 bg-emerald-950/35 text-emerald-100'
-                    : 'w-full border border-slate-800 bg-[#10182A] text-slate-200'
+                  : msg.isError
+                    ? 'w-full border border-red-500/45 bg-red-500/10 text-red-200'
+                    : msg.role === 'system'
+                      ? 'w-full border border-emerald-500/35 bg-emerald-950/35 text-emerald-100'
+                      : 'w-full border border-slate-800 bg-[#10182A] text-slate-200'
               }`}
             >
               {msg.role === 'assistant' && msg.rag_trace && (
@@ -228,6 +240,15 @@ export function CopilotDrawer({
               <div className="h-2.5 w-3/5 animate-pulse rounded bg-slate-800" />
             </div>
           </div>
+        )}
+
+        {pendingBooking && !isSending && (
+          <BookingProposalCard
+            proposal={pendingBooking}
+            busy={bookingBusy}
+            onConfirm={onConfirmBooking}
+            onCancel={onCancelBooking}
+          />
         )}
 
         <div ref={bottomRef} />

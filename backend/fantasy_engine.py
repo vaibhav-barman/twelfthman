@@ -1,15 +1,19 @@
 """Deterministic Fantasy Cricket Engine.
 
 All salary-cap arithmetic, role-balance constraints, max-per-team limits,
-candidate ranking, and roster mutations happen strictly in Python.
-The LLM NEVER calculates credits, counts, or constraint validity.
+candidate ranking, roster mutations, contest eligibility, and wallet debits
+happen strictly in Python. The LLM NEVER calculates credits, fees, balances,
+counts, or constraint validity.
 """
 
 from __future__ import annotations
 
 import copy
 import json
+import re
+import threading
 import uuid
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal
@@ -17,7 +21,14 @@ from typing import Literal
 from backend.config import get_settings
 from backend.models import (
     AppStateResponse,
+    BookingErrorCode,
+    BookingProposal,
+    BookingResult,
     ConstraintCheckSummary,
+    Contest,
+    ContestEntry,
+    ContestType,
+    EligibilityCheck,
     MatchInfo,
     Player,
     PlayerRole,
@@ -50,6 +61,58 @@ ROLE_ORDER: list[PlayerRole] = [
 ]
 
 
+# Paid contests are disabled here (see policies/us_state_compliance.md; Ontario is paused).
+RESTRICTED_STATES: frozenset[str] = frozenset({"WA", "ID", "MT", "NV", "ON"})
+
+
+@dataclass
+class ContestResolution:
+    """Which contest(s) a piece of user text points to.
+
+    `candidates` is only filled for MATCHED, best first. A request that names something
+    we don't have (NOT_FOUND / UNRECOGNISED) never carries a candidate, so it cannot be
+    silently swapped for a different contest.
+    """
+
+    status: Literal["MATCHED", "UNSPECIFIED", "NOT_FOUND", "UNRECOGNISED", "AMBIGUOUS"]
+    candidates: list[Contest] = field(default_factory=list)
+    selector: Literal["cheapest", "biggest", "priciest"] | None = None
+    paid_only: bool = False  # "a bet" / "a paid contest": never default to a free one
+
+
+_WORD_AMOUNTS = {"twenty five": "25", "twenty-five": "25", "fifty": "50", "ten": "10", "five": "5"}
+
+_TYPE_PATTERNS: tuple[tuple[ContestType, str], ...] = (
+    (ContestType.HEAD_TO_HEAD, r"head[\s-]*(?:to|2)[\s-]*head|\bh2h\b|\b1\s*v\s*1\b|\b(?:1|one)[\s-]on[\s-](?:1|one)\b"),
+    (ContestType.MEGA, r"\bmega\b|high[\s-]*roller"),
+    (ContestType.SMALL_LEAGUE, r"\bsmall\b|\b(?:5|five)[\s-]*(?:player|person)s?\b"),
+    (ContestType.FREE, r"\bfree\b|\bpractice\b"),
+)
+
+_SELECTOR_PATTERNS: tuple[tuple[str, str], ...] = (
+    ("cheapest", r"\bcheap(?:est)?\b|\blowest\b|\bsmallest (?:fee|entry|stake)\b"),
+    ("biggest", r"\bbiggest\b|\blargest\b|\bbig one\b|\btop prize\b"),
+    ("priciest", r"\bpriciest\b|\bmost expensive\b|\bhigh stakes\b"),
+)
+
+# Words that may surround a booking command without naming a specific contest.
+# Anything outside this list might be a contest we don't run, so we ask instead of guessing.
+_GENERIC_WORDS: frozenset[str] = frozenset(
+    """
+    a about add again ahead all also am an and another any anything are as at available entries twice
+    aus aussie australia be before best bet book booking can choose contest contests
+    could cricket current decent do eligible enter entry fantasy find for game get go
+    good great grab hello hey hi i i'd i'm in ind india indian into is it join just
+    league let let's lineup lock man match me money my new next nice now of ok okay on
+    one open paid pick place play please pls proactive put quick quickly reasonable
+    recommend register right safe saved select sign so some something squad stake
+    suggest suitable sure t20 t20i take team thank thanks that the then this today
+    tonight tonight's today's match's toss twelfthman up us vs wager want wanna
+    whatever whichever will with would xi yeah yes you your
+    """.split()
+)
+
+
 def _to_view(player: Player) -> RosterPlayerView:
     return RosterPlayerView(
         **player.model_dump(exclude={"composite_score", "is_flagged"})
@@ -69,6 +132,11 @@ class FantasyEngine:
         self._saved_roster_ids: list[str]
         self._default_simulate_player_id: str
         self._pending_proposal: SwapProposal | None = None
+        self._contests: dict[str, Contest]
+        self._entries: list[ContestEntry]
+        self._pending_booking: BookingProposal | None = None
+        # API handlers run in a threadpool: booking writes must be check-then-act atomic.
+        self._booking_lock = threading.RLock()
         self.reset_state()
 
     def reset_state(self) -> AppStateResponse:
@@ -84,6 +152,12 @@ class FantasyEngine:
             "default_simulate_toss_player_id", "ind_bat_1"
         )
         self._pending_proposal = None
+        with self._booking_lock:
+            self._contests = {
+                c["id"]: Contest.model_validate(c) for c in snapshot["contests"]
+            }
+            self._entries = [ContestEntry.model_validate(e) for e in snapshot["entries"]]
+            self._pending_booking = None
         return self.get_app_state(self._user.id)
 
     def _validate_user(self, user_id: str) -> UserProfile:
@@ -125,6 +199,21 @@ class FantasyEngine:
             role_counts[p.role.value] += 1
             team_counts[p.team] = team_counts.get(p.team, 0) + 1
         return total_used, remaining, role_counts, team_counts
+
+    def _composition_flags(
+        self, roster_players: list[Player]
+    ) -> tuple[bool, bool, bool]:
+        """Return (credit_cap_ok, max_per_team_ok, role_balance_ok) for an XI."""
+        used, _, role_counts, team_counts = self._compute_counts(roster_players)
+        return (
+            used <= CREDIT_CAP + 1e-9,
+            all(count <= MAX_PER_TEAM for count in team_counts.values()),
+            len(roster_players) == SQUAD_SIZE
+            and all(
+                ROLE_BOUNDS[role][0] <= role_counts[role.value] <= ROLE_BOUNDS[role][1]
+                for role in ROLE_ORDER
+            ),
+        )
 
     def get_roster_state(self, user_id: str = "usr_901") -> RosterState:
         """Return roster, remaining credits, mode badge, and any flagged players."""
@@ -169,6 +258,9 @@ class FantasyEngine:
             roster=roster,
             pending_proposal=self._pending_proposal,
             available_pool_count=len(self._players),
+            contests=self.list_contests(),
+            entries=self.list_entries(user_id),
+            pending_booking=self._pending_booking,
         )
 
     def query_available_players(
@@ -256,14 +348,8 @@ class FantasyEngine:
         ]
         used, left, role_counts, team_counts = self._compute_counts(candidate_roster)
 
-        credit_cap_ok = used <= CREDIT_CAP + 1e-9
-        max_per_team_ok = all(count <= MAX_PER_TEAM for count in team_counts.values())
-        role_balance_ok = (
-            len(candidate_roster) == SQUAD_SIZE
-            and all(
-                ROLE_BOUNDS[role][0] <= role_counts[role.value] <= ROLE_BOUNDS[role][1]
-                for role in ROLE_ORDER
-            )
+        credit_cap_ok, max_per_team_ok, role_balance_ok = self._composition_flags(
+            candidate_roster
         )
 
         summary = ConstraintCheckSummary(
@@ -622,6 +708,421 @@ class FantasyEngine:
                         return matching[0].id
 
         return None
+
+    # --- Contest booking ---
+
+    @property
+    def pending_booking(self) -> BookingProposal | None:
+        return self._pending_booking
+
+    def list_contests(self) -> list[Contest]:
+        return [c.model_copy() for c in self._contests.values()]
+
+    def get_contest(self, contest_id: str) -> Contest | None:
+        contest = self._contests.get(contest_id)
+        return contest.model_copy() if contest else None
+
+    def list_entries(self, user_id: str = "usr_901") -> list[ContestEntry]:
+        self._validate_user(user_id)
+        return [e.model_copy() for e in self._entries]
+
+    def resolve_contest(self, text: str) -> ContestResolution:
+        """Deterministically match user text to contests by id, name, type, fee or selector."""
+        lower = text.lower().replace("\u2019", "'")
+        contests = self.list_contests()
+
+        ids = set(re.findall(r"\bct_\w+", lower))
+        if ids:
+            found = [c for c in contests if c.id in ids]
+            if len(ids) == 1 and found:
+                return ContestResolution("MATCHED", found)
+            return ContestResolution("AMBIGUOUS" if len(found) > 1 else "NOT_FOUND")
+
+        # A wager on a team's result is not a contest entry, and we don't offer it.
+        if re.search(
+            r"\b(?:bet|wager)\b[^.?!]*\bon\s+(?:team\s+)?(?:india|australia|ind|aus)\b", lower
+        ):
+            return ContestResolution("UNRECOGNISED")
+        lower = re.sub(r"\bfeel free\b", "", lower)
+        # "Mega Head-to-Head" is what the platform calls the $10 H2H, not the Mega Contest.
+        lower = re.sub(r"\bmega[\s-]+(?=head|h2h)", "", lower)
+        # Drop contests the user is ruling out ("the mega, not the head-to-head").
+        lower = re.sub(
+            r"\b(?:not|instead of|rather than|except)\s+(?:the\s+|a\s+)?(?:\$\d+\s+)?"
+            r"(?:head[\s-]*to[\s-]*head|h2h|mega|small league|free(?: practice)?|high[\s-]*roller)",
+            "",
+            lower,
+        )
+        for word, digits in _WORD_AMOUNTS.items():
+            lower = re.sub(rf"\b{word}(?=[\s-]*(?:dollars?|bucks?)\b)", digits, lower)
+
+        types = [t for t, pattern in _TYPE_PATTERNS if re.search(pattern, lower)]
+        selector = next(
+            (name for name, pattern in _SELECTOR_PATTERNS if re.search(pattern, lower)),
+            None,
+        )
+        if len(types) > 1:
+            return ContestResolution("AMBIGUOUS")
+
+        # A word glued to a contest type ("Diwali mega") names a contest we may not run.
+        for _, pattern in _TYPE_PATTERNS:
+            for match in re.finditer(pattern, lower):
+                preceding = re.findall(r"[a-z][a-z0-9'_]*(?=[\s-]+$)", lower[: match.start()])
+                if (
+                    preceding
+                    and not self._is_contest_word(preceding[-1])
+                    and not any(re.search(p, preceding[-1]) for _, p in _SELECTOR_PATTERNS)
+                    and preceding[-1] != "expensive"
+                ):
+                    return ContestResolution("UNRECOGNISED")
+
+        remainder = lower
+        for _, pattern in _TYPE_PATTERNS + _SELECTOR_PATTERNS:
+            remainder = re.sub(pattern, " ", remainder)
+
+        ceiling: float | None = None
+        limit = re.search(
+            r"\b(under|below|less than|up to|at most|max(?:imum)?)\s+\$?(\d+(?:\.\d+)?)"
+            r"(?:\s*(?:dollars?|bucks?|usd)\b)?",
+            remainder,
+        )
+        if limit:
+            strict = limit.group(1) in ("under", "below", "less than")
+            ceiling = float(limit.group(2)) - (0.01 if strict else 0.0)
+            remainder = remainder[: limit.start()] + remainder[limit.end() :]
+
+        # Every other standalone number is treated as a price, so "100 mega" can't become $25.
+        fee_re = (
+            r"(?<![\w.])\$?\s?(\d+(?:,\d{3})*(?:\.\d+)?)\$?(?![\w])"
+            r"(?!\s*-?\s*(?:players?|entry\b|entries|credits?|cr\b|teams?|spots?|pm\b|am\b))"
+        )
+        # "$10 entry" is a price even though "1 entry" is a quantity.
+        priced = re.sub(r"(\$\s?\d+(?:\.\d+)?)\s*-?\s*entry\b", r"\1", remainder)
+        fees = {float(m.replace(",", "")) for m in re.findall(fee_re, priced)}
+        if len(fees) > 1:
+            return ContestResolution("AMBIGUOUS")
+
+        if not types and not fees and ceiling is None and selector is None:
+            words = re.findall(r"[a-z][a-z0-9'_]*", remainder)
+            unknown = [w for w in words if not self._is_contest_word(w)]
+            if unknown:
+                return ContestResolution("UNRECOGNISED")
+            paid_only = bool(re.search(r"\b(?:paid|bet|wager|money|cash)\b", lower))
+            return ContestResolution("UNSPECIFIED", paid_only=paid_only)
+
+        candidates = contests
+        if types:
+            candidates = [c for c in candidates if c.type == types[0]]
+        if fees:
+            fee = next(iter(fees))
+            candidates = [c for c in candidates if abs(c.entry_fee - fee) < 1e-9]
+        if ceiling is not None:
+            candidates = [c for c in candidates if c.entry_fee <= ceiling + 1e-9]
+        if not candidates:
+            return ContestResolution("NOT_FOUND")
+
+        if selector == "cheapest":
+            # "Cheap" means the lowest paid entry unless free is all that matches.
+            paid = [c for c in candidates if c.entry_fee > 0]
+            candidates = sorted(paid or candidates, key=lambda c: c.entry_fee)
+        elif selector == "biggest":
+            candidates = sorted(candidates, key=lambda c: -c.prize_pool)
+        elif selector == "priciest":
+            candidates = sorted(candidates, key=lambda c: -c.entry_fee)
+        elif len(candidates) > 1:
+            named = [c for c in candidates if c.name.lower() in lower]
+            if not named and types == [ContestType.MEGA]:
+                named = [c for c in candidates if "mega" in c.name.lower()]
+            if named:
+                candidates = named
+            elif ceiling is not None:
+                candidates = sorted(candidates, key=lambda c: c.entry_fee)
+            else:
+                return ContestResolution("AMBIGUOUS")
+        if "high roller" in lower.replace("-", " "):
+            candidates = [c for c in candidates if "high roller" in c.name.lower()]
+            if not candidates:
+                return ContestResolution("NOT_FOUND")
+
+        return ContestResolution("MATCHED", candidates, selector)
+
+    @staticmethod
+    def _is_contest_word(word: str) -> bool:
+        return word in _GENERIC_WORDS or word in (
+            "dollar",
+            "dollars",
+            "buck",
+            "bucks",
+            "usd",
+            "head",
+            "high",
+            "roller",
+            "mega",
+            "small",
+            "free",
+            "practice",
+            "player",
+            "players",
+            "fee",
+            "priced",
+            "costs",
+            "cost",
+        )
+
+    def check_booking_eligibility(
+        self, user_id: str, contest_id: str
+    ) -> list[EligibilityCheck]:
+        """Run every booking rule. Any failed `blocking` check means the entry is refused."""
+
+        def check(
+            code: str, label: str, passed: bool, ok: str, fail: str, blocking: bool = True
+        ) -> EligibilityCheck:
+            return EligibilityCheck(
+                code=code,
+                label=label,
+                passed=passed,
+                detail=ok if passed else fail,
+                blocking=blocking,
+            )
+
+        try:
+            user = self._validate_user(user_id)
+        except KeyError:
+            return [
+                check(
+                    BookingErrorCode.USER_NOT_FOUND.value,
+                    "Account",
+                    False,
+                    "",
+                    f"User '{user_id}' was not found.",
+                )
+            ]
+        contest = self._contests.get(contest_id)
+        if contest is None:
+            return [
+                check(
+                    BookingErrorCode.CONTEST_NOT_FOUND.value,
+                    "Contest",
+                    False,
+                    "",
+                    f"Contest '{contest_id}' does not exist.",
+                )
+            ]
+
+        paid = contest.entry_fee > 0
+        not_needed = "Not required for free contests."
+        entered = sum(1 for e in self._entries if e.contest_id == contest.id)
+        shortfall = round(contest.entry_fee - user.wallet_balance, 2)
+        roster_players = [self._players[pid] for pid in self._saved_roster_ids]
+        flagged = [
+            f"{p.name} ({p.playing_xi_status.value})" for p in roster_players if p.is_flagged
+        ]
+
+        return [
+            check(
+                BookingErrorCode.CONTEST_LOCKED.value,
+                "Entries open",
+                self._match.lock_countdown_seconds > 0,
+                "The match has not locked yet.",
+                "The match has started, so entries are locked.",
+            ),
+            check(
+                BookingErrorCode.KYC_REQUIRED.value,
+                "Identity verified",
+                not paid or user.kyc_verified,
+                "KYC verified." if paid else not_needed,
+                "Full KYC verification is required for paid contests.",
+            ),
+            check(
+                BookingErrorCode.STATE_RESTRICTED.value,
+                "Location eligible",
+                not paid or user.state not in RESTRICTED_STATES,
+                f"Paid contests are allowed in {user.state}." if paid else not_needed,
+                f"Paid contests are not available in {user.state}.",
+            ),
+            check(
+                BookingErrorCode.CONTEST_FULL.value,
+                "Spots available",
+                contest.spots_left > 0,
+                f"{contest.spots_left} of {contest.spots_total} spots left.",
+                f"{contest.name} is full.",
+            ),
+            check(
+                BookingErrorCode.MAX_ENTRIES_REACHED.value,
+                "Entry limit",
+                entered < contest.max_entries_per_user,
+                f"{entered} of {contest.max_entries_per_user} entries used.",
+                f"You already have {entered} of {contest.max_entries_per_user} "
+                f"allowed entries in {contest.name}.",
+            ),
+            check(
+                BookingErrorCode.INSUFFICIENT_FUNDS.value,
+                "Wallet balance",
+                shortfall <= 0,
+                f"${user.wallet_balance:.2f} covers the ${contest.entry_fee:.2f} entry.",
+                f"You are ${shortfall:.2f} short: the entry is ${contest.entry_fee:.2f} "
+                f"and your wallet has ${user.wallet_balance:.2f}.",
+            ),
+            check(
+                BookingErrorCode.ROSTER_INVALID.value,
+                "Saved XI valid",
+                all(self._composition_flags(roster_players)),
+                "11 players within the credit, role and per-team limits.",
+                "Your saved XI breaks the squad size, credit, role or per-team limits.",
+            ),
+            check(
+                "PLAYER_NOT_CONFIRMED",
+                "Playing XI status",
+                not flagged,
+                "All saved players are CONFIRMED.",
+                f"Swap before lock: {', '.join(flagged)}.",
+                blocking=False,
+            ),
+        ]
+
+    def build_templated_booking_explanation(
+        self,
+        contest: Contest,
+        wallet_before: float,
+        wallet_after: float,
+        team_credits_used: float,
+    ) -> str:
+        """Deterministic booking summary used whenever the LLM can't word one."""
+        return (
+            f"{contest.name}: ${contest.entry_fee:.2f} entry, "
+            f"${contest.prize_pool:,.2f} prize pool, {contest.spots_left} spots left. "
+            f"Your saved XI ({team_credits_used:.1f}/{CREDIT_CAP:.1f} Cr) would be entered and "
+            f"your wallet would go from ${wallet_before:.2f} to ${wallet_after:.2f}."
+        )
+
+    def stage_booking_proposal(
+        self,
+        user_id: str,
+        contest_id: str,
+        explanation: str | None = None,
+        provider_used: str = "deterministic-engine",
+    ) -> BookingProposal | None:
+        """Stage ONE pending booking. No money, spots or entries change here."""
+        with self._booking_lock:
+            checks = self.check_booking_eligibility(user_id, contest_id)
+            if any(c.blocking and not c.passed for c in checks):
+                return None
+
+            user = self._validate_user(user_id)
+            contest = self._contests[contest_id].model_copy()
+            roster = self.get_roster_state(user_id)
+            wallet_after = round(user.wallet_balance - contest.entry_fee, 2)
+            summary = self.build_templated_booking_explanation(
+                contest, user.wallet_balance, wallet_after, roster.total_credits_used
+            )
+            warnings = [c.detail for c in checks if not c.blocking and not c.passed]
+            proposal = BookingProposal(
+                proposal_id=f"book_{uuid.uuid4().hex[:8]}",
+                user_id=user_id,
+                contest=contest,
+                entry_fee=contest.entry_fee,
+                wallet_before=user.wallet_balance,
+                wallet_after=wallet_after,
+                team_size=len(roster.players),
+                team_credits_used=roster.total_credits_used,
+                checks=checks,
+                explanation=explanation or " ".join([summary, *warnings]),
+                provider_used=provider_used,
+            )
+            self._pending_booking = proposal
+            return proposal
+
+    def confirm_booking(self, user_id: str, proposal_id: str) -> BookingResult:
+        """Re-run every check, then debit and enter. The only method that places an entry."""
+
+        def refused(code: BookingErrorCode, message: str) -> BookingResult:
+            return BookingResult(success=False, error_code=code, error_message=message)
+
+        with self._booking_lock:
+            try:
+                user = self._validate_user(user_id)
+            except KeyError:
+                return refused(
+                    BookingErrorCode.USER_NOT_FOUND, f"User '{user_id}' was not found."
+                )
+            pending = self._pending_booking
+            if (
+                pending is None
+                or pending.proposal_id != proposal_id
+                or pending.user_id != user_id
+            ):
+                return refused(
+                    BookingErrorCode.NO_PENDING_BOOKING,
+                    f"Booking '{proposal_id}' is not awaiting confirmation.",
+                )
+
+            checks = self.check_booking_eligibility(user_id, pending.contest.id)
+            failed = next((c for c in checks if c.blocking and not c.passed), None)
+            if failed is not None:
+                return refused(BookingErrorCode(failed.code), failed.detail)
+
+            contest = self._contests[pending.contest.id]
+            roster = self.get_roster_state(user_id)
+            entry = ContestEntry(
+                entry_id=f"ent_{uuid.uuid4().hex[:8]}",
+                contest_id=contest.id,
+                contest_name=contest.name,
+                entry_fee=contest.entry_fee,
+                team_credits_used=roster.total_credits_used,
+            )
+            user.wallet_balance = round(user.wallet_balance - contest.entry_fee, 2)
+            contest.spots_filled += 1
+            self._entries.append(entry)
+            self._pending_booking = None
+
+            message = (
+                f"Entry confirmed: {contest.name} (${contest.entry_fee:.2f}). "
+                f"Wallet balance ${user.wallet_balance:.2f}."
+            )
+            warning = next((c for c in checks if not c.blocking and not c.passed), None)
+            if warning is not None:
+                message = f"{message} {warning.detail}"
+            self._append_toss_feed(
+                severity="success", source="Contest Engine", message=message
+            )
+            return BookingResult(
+                success=True,
+                confirmation_message=message,
+                entry=entry.model_copy(),
+                wallet_balance=user.wallet_balance,
+            )
+
+    def cancel_booking(
+        self, user_id: str, proposal_id: str | None = None
+    ) -> BookingResult:
+        """Discard the pending booking. Nothing was written, so nothing is refunded."""
+        with self._booking_lock:
+            try:
+                self._validate_user(user_id)
+            except KeyError:
+                return BookingResult(
+                    success=False,
+                    error_code=BookingErrorCode.USER_NOT_FOUND,
+                    error_message=f"User '{user_id}' was not found.",
+                )
+            pending = self._pending_booking
+            if (
+                pending is None
+                or pending.user_id != user_id
+                or (proposal_id is not None and pending.proposal_id != proposal_id)
+            ):
+                return BookingResult(
+                    success=False,
+                    error_code=BookingErrorCode.NO_PENDING_BOOKING,
+                    error_message="There is no matching pending booking to cancel.",
+                )
+            self._pending_booking = None
+            return BookingResult(
+                success=True,
+                confirmation_message=(
+                    f"Booking for {pending.contest.name} cancelled. Nothing was charged."
+                ),
+            )
 
     def _append_toss_feed(
         self,

@@ -9,7 +9,7 @@ Once the match countdown reaches `00:00:00` (match lock), all rosters freeze per
 ## Head-to-Head vs Mega Contests
 TWELFTHMAN offers two core real-money T20 contest formats:
 - **Head-to-Head (H2H) Contests** (including *Mega Head-to-Head ($10 Entry)*): Two users compete directly against one another. The higher fantasy score wins 100% of the net prize pool ($18.00 payout on a $10 entry after a 10% platform contest fee). Making lineup swaps before match lock **does NOT cancel, forfeit, re-seed, or penalize** an active Head-to-Head entry, nor does it charge any additional entry fee.
-- **Mega Guaranteed Prize Pool (GPP) Contests**: Multi-entry tournaments with tiered payouts across the top 25% of finishers. Up to 6 lineups per user are permitted in Mega GPPs, whereas Head-to-Head contests allow 1 lineup per matchup.
+- **Mega Guaranteed Prize Pool (GPP) Contests**: Multi-entry tournaments with tiered payouts across the top 25% of finishers. Up to 6 lineups per user are permitted in Mega GPPs, whereas Head-to-Head contests allow 1 lineup per matchup, and a user may enter up to 3 separate Head-to-Head matchups.
 - **Tie-Breakers**: In the event of an exact fantasy point tie in Head-to-Head or Mega contests, the prize pool for the tied positions is split equally down to the nearest cent ($0.01).
 
 ## Salary Cap and Squad Construction Constraints

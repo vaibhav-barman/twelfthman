@@ -53,8 +53,8 @@ class _ApiTestFakeModel:
         return RunnableLambda(_run)
 
 
-def _create_test_client() -> TestClient:
-    eng = FantasyEngine()
+def _create_test_client(eng: FantasyEngine | None = None) -> TestClient:
+    eng = eng or FantasyEngine()
     fake = _ApiTestFakeModel()
     spec = ProviderSpec(
         name="gemini_primary",
@@ -154,3 +154,120 @@ def test_real_toss_webhook_for_non_roster_player_does_not_stage_swap() -> None:
     assert data["affected_saved_roster"] is False
     assert data["proposal"] is None
     assert data["mode"] == "READ_ONLY_QA"
+
+
+# --- Contest booking ---
+
+
+def _stage_via_chat(client: TestClient, message: str = "Book me into the $10 head-to-head") -> dict:
+    resp = client.post("/api/v1/chat", json={"message": message})
+    assert resp.status_code == 200
+    proposal = resp.json()["booking_proposal"]
+    assert proposal is not None
+    return proposal
+
+
+def _h2h(payload: dict) -> dict:
+    return next(c for c in payload["contests"] if c["id"] == "ct_h2h_10")
+
+
+def test_booking_lifecycle_chat_confirm_reset() -> None:
+    client = _create_test_client()
+
+    before = client.get("/api/v1/state").json()
+    assert len(before["contests"]) == 5
+    assert len(before["entries"]) == 1
+    assert before["pending_booking"] is None
+
+    catalogue = client.get("/api/v1/contests").json()
+    assert catalogue["wallet_balance"] == 45.0
+    assert catalogue["contests"] == before["contests"]
+    assert catalogue["entries"] == before["entries"]
+
+    proposal = _stage_via_chat(client)
+    staged = client.get("/api/v1/state").json()
+    assert staged["pending_booking"]["proposal_id"] == proposal["proposal_id"]
+    assert staged["user"]["wallet_balance"] == 45.0
+    assert staged["entries"] == before["entries"]
+    assert staged["contests"] == before["contests"]
+
+    confirm = client.post(
+        "/api/v1/confirm-booking", json={"proposal_id": proposal["proposal_id"]}
+    )
+    assert confirm.status_code == 200
+    body = confirm.json()
+    assert body["success"] is True
+    assert body["confirmation_message"]
+    assert body["state"]["user"]["wallet_balance"] == 35.0
+    assert len(body["state"]["entries"]) == 2
+    assert _h2h(body["state"])["spots_filled"] == _h2h(before)["spots_filled"] + 1
+    assert body["state"]["pending_booking"] is None
+
+    again = client.post(
+        "/api/v1/confirm-booking", json={"proposal_id": proposal["proposal_id"]}
+    )
+    assert again.status_code == 400
+    assert again.json()["detail"]["error_code"] == "NO_PENDING_BOOKING"
+    assert client.get("/api/v1/state").json()["user"]["wallet_balance"] == 35.0
+
+    reset = client.post("/api/v1/reset").json()
+    assert reset["user"]["wallet_balance"] == 45.0
+    assert reset["entries"] == before["entries"]
+    assert reset["contests"] == before["contests"]
+    assert reset["pending_booking"] is None
+
+
+def test_confirm_booking_rejects_stale_missing_and_ineligible_requests() -> None:
+    eng = FantasyEngine()
+    client = _create_test_client(eng)
+
+    assert client.post("/api/v1/confirm-booking", json={}).status_code == 422
+
+    proposal = _stage_via_chat(client)
+    stale = client.post("/api/v1/confirm-booking", json={"proposal_id": "book_stale"})
+    assert stale.status_code == 409
+    assert stale.json()["detail"]["error_code"] == "NO_PENDING_BOOKING"
+
+    stranger = client.post(
+        "/api/v1/confirm-booking",
+        json={"user_id": "usr_000", "proposal_id": proposal["proposal_id"]},
+    )
+    assert stranger.status_code == 404
+    assert stranger.json()["detail"]["error_code"] == "USER_NOT_FOUND"
+
+    eng.get_user("usr_901").wallet_balance = 2.0
+    broke = client.post(
+        "/api/v1/confirm-booking", json={"proposal_id": proposal["proposal_id"]}
+    )
+    assert broke.status_code == 400
+    assert broke.json()["detail"]["error_code"] == "INSUFFICIENT_FUNDS"
+    assert broke.json()["detail"]["message"]
+    assert eng.get_user("usr_901").wallet_balance == 2.0
+    assert len(eng.list_entries("usr_901")) == 1
+
+
+def test_cancel_booking_endpoint() -> None:
+    client = _create_test_client()
+    proposal = _stage_via_chat(client)
+
+    cancel = client.post(
+        "/api/v1/cancel-booking", json={"proposal_id": proposal["proposal_id"]}
+    )
+    assert cancel.status_code == 200
+    assert cancel.json()["success"] is True
+    assert cancel.json()["state"]["pending_booking"] is None
+    assert cancel.json()["state"]["user"]["wallet_balance"] == 45.0
+
+    confirm = client.post(
+        "/api/v1/confirm-booking", json={"proposal_id": proposal["proposal_id"]}
+    )
+    assert confirm.status_code == 400
+
+    nothing = client.post("/api/v1/cancel-booking")
+    assert nothing.status_code == 400
+    assert nothing.json()["detail"]["error_code"] == "NO_PENDING_BOOKING"
+
+
+def test_contests_endpoint_rejects_unknown_user() -> None:
+    client = _create_test_client()
+    assert client.get("/api/v1/contests", params={"user_id": "usr_000"}).status_code == 404

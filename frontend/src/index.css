@@ -22,6 +22,10 @@
     caret-color: var(--accent-emerald);
   }
 
+  body {
+    @apply antialiased selection:bg-emerald-500/30 selection:text-emerald-100;
+  }
+
   *:focus-visible {
     outline: 2px solid var(--accent-emerald);
     outline-offset: 2px;

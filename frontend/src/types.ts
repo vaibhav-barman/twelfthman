@@ -7,7 +7,11 @@ export type PlayingXIStatus =
   | 'NOT IN PLAYING XI'
 
 export type IntentMode = 'READ_ONLY_QA' | 'ACTION_PROPOSAL'
-export type IntentSubtype = 'POLICY_RAG' | 'PLAYER_ADVISORY' | 'ROSTER_SWAP'
+export type IntentSubtype =
+  | 'POLICY_RAG'
+  | 'PLAYER_ADVISORY'
+  | 'ROSTER_SWAP'
+  | 'CONTEST_BOOKING'
 export type ModeBadge = 'Read-Only Q&A Mode' | 'Human-in-the-Loop Action Mode'
 
 export interface Player {
@@ -113,6 +117,64 @@ export interface SwapProposal {
   alternatives: Player[]
 }
 
+export type ContestType = 'HEAD_TO_HEAD' | 'MEGA' | 'SMALL_LEAGUE' | 'FREE'
+
+export interface Contest {
+  id: string
+  name: string
+  type: ContestType
+  entry_fee: number
+  prize_pool: number
+  spots_total: number
+  spots_filled: number
+  max_entries_per_user: number
+  spots_left: number
+}
+
+export interface ContestEntry {
+  entry_id: string
+  contest_id: string
+  contest_name: string
+  entry_fee: number
+  team_credits_used: number
+  status: 'CONFIRMED'
+}
+
+export interface EligibilityCheck {
+  code: string
+  label: string
+  passed: boolean
+  detail: string
+  blocking: boolean
+}
+
+export interface BookingProposal {
+  proposal_id: string
+  user_id: string
+  status: 'PENDING' | 'CONFIRMED' | 'CANCELLED'
+  contest: Contest
+  entry_fee: number
+  wallet_before: number
+  wallet_after: number
+  team_size: number
+  team_credits_used: number
+  checks: EligibilityCheck[]
+  explanation: string
+  provider_used: string
+}
+
+export interface ContestListResponse {
+  contests: Contest[]
+  entries: ContestEntry[]
+  wallet_balance: number
+}
+
+export interface BookingActionResponse {
+  success: boolean
+  confirmation_message: string
+  state: AppStateResponse
+}
+
 export interface FallbackAttempt {
   provider: string
   model: string
@@ -150,6 +212,9 @@ export interface AppStateResponse {
   roster: RosterState
   pending_proposal: SwapProposal | null
   available_pool_count: number
+  contests: Contest[]
+  entries: ContestEntry[]
+  pending_booking: BookingProposal | null
 }
 
 export interface ChatResponse {
@@ -157,6 +222,7 @@ export interface ChatResponse {
   mode: IntentMode
   mode_badge: ModeBadge
   proposal: SwapProposal | null
+  booking_proposal: BookingProposal | null
   rag_trace: RagTrace
   roster_mutated: boolean
 }

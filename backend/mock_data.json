@@ -9,6 +9,68 @@
     "active_contest": "Mega Head-to-Head ($10 Entry)",
     "contest_entry_fee": 10.0
   },
+  "contests": [
+    {
+      "id": "ct_h2h_10",
+      "name": "Head-to-Head",
+      "type": "HEAD_TO_HEAD",
+      "entry_fee": 10.0,
+      "prize_pool": 4500.0,
+      "spots_total": 500,
+      "spots_filled": 312,
+      "max_entries_per_user": 3
+    },
+    {
+      "id": "ct_mega_25",
+      "name": "Mega Contest",
+      "type": "MEGA",
+      "entry_fee": 25.0,
+      "prize_pool": 100000.0,
+      "spots_total": 5000,
+      "spots_filled": 3187,
+      "max_entries_per_user": 6
+    },
+    {
+      "id": "ct_small_5",
+      "name": "Small League",
+      "type": "SMALL_LEAGUE",
+      "entry_fee": 5.0,
+      "prize_pool": 22.5,
+      "spots_total": 5,
+      "spots_filled": 2,
+      "max_entries_per_user": 1
+    },
+    {
+      "id": "ct_free_practice",
+      "name": "Free Practice",
+      "type": "FREE",
+      "entry_fee": 0.0,
+      "prize_pool": 0.0,
+      "spots_total": 10000,
+      "spots_filled": 4210,
+      "max_entries_per_user": 1
+    },
+    {
+      "id": "ct_high_50",
+      "name": "High Roller",
+      "type": "MEGA",
+      "entry_fee": 50.0,
+      "prize_pool": 22500.0,
+      "spots_total": 500,
+      "spots_filled": 188,
+      "max_entries_per_user": 2
+    }
+  ],
+  "entries": [
+    {
+      "entry_id": "ent_seed_001",
+      "contest_id": "ct_h2h_10",
+      "contest_name": "Head-to-Head",
+      "entry_fee": 10.0,
+      "team_credits_used": 98.5,
+      "status": "CONFIRMED"
+    }
+  ],
   "match": {
     "match_id": "ind_aus_t20_2026_03",
     "title": "India vs Australia — 3rd T20I",

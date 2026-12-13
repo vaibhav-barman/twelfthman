@@ -1,7 +1,10 @@
 """TWELFTHMAN FastAPI Microservice (/api/v1).
 
 Exposes:
-  - GET  /api/v1/state          : User, match info, saved XI, and any pending proposal
+  - GET  /api/v1/state          : User, match info, saved XI, contests, and pending proposals
+  - GET  /api/v1/contests       : Contest catalogue, user entries, and wallet balance
+  - POST /api/v1/confirm-booking: Human-in-the-Loop confirmation; the only way to enter a contest
+  - POST /api/v1/cancel-booking : Discard the pending booking
   - POST /api/v1/webhooks/toss  : Real toss webhook entry point (triggers Path B)
   - POST /api/v1/simulate-toss  : Simulates star batter injury via the same webhook handler
   - POST /api/v1/approve-swap   : Human-in-the-Loop confirmation executing apply_roster_swap
@@ -30,8 +33,14 @@ from backend.llm_factory import LLMFactory, get_llm_factory
 from backend.models import (
     AppStateResponse,
     ApproveSwapRequest,
+    BookingActionResponse,
+    BookingErrorCode,
+    BookingResult,
+    CancelBookingRequest,
     ChatRequest,
     ChatResponse,
+    ConfirmBookingRequest,
+    ContestListResponse,
     IntentMode,
     LlmHealthResponse,
     PlayingXIStatus,
@@ -254,6 +263,56 @@ def create_app(
             swap_result=result,
             state=eng.get_app_state(req.user_id),
         )
+
+    @api.get("/contests", response_model=ContestListResponse)
+    def list_contests(
+        user_id: str = Query(default=settings.default_user_id),
+    ) -> ContestListResponse:
+        try:
+            return ContestListResponse(
+                contests=eng.list_contests(),
+                entries=eng.list_entries(user_id),
+                wallet_balance=eng.get_user(user_id).wallet_balance,
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    def _booking_response(user_id: str, result: BookingResult) -> BookingActionResponse:
+        """Turn an engine booking result into an API response or a typed HTTP error."""
+        if not result.success:
+            status_code = 400
+            if result.error_code == BookingErrorCode.USER_NOT_FOUND:
+                status_code = 404
+            elif (
+                result.error_code == BookingErrorCode.NO_PENDING_BOOKING
+                and eng.pending_booking is not None
+            ):
+                status_code = 409  # a newer booking replaced the one being acted on
+            raise HTTPException(
+                status_code=status_code,
+                detail={
+                    "error_code": result.error_code.value if result.error_code else "BOOKING_REJECTED",
+                    "message": result.error_message or "Booking validation failed.",
+                },
+            )
+        return BookingActionResponse(
+            success=True,
+            confirmation_message=result.confirmation_message or "Done.",
+            state=eng.get_app_state(user_id),
+        )
+
+    @api.post("/confirm-booking", response_model=BookingActionResponse)
+    def confirm_booking(payload: ConfirmBookingRequest) -> BookingActionResponse:
+        result = eng.confirm_booking(payload.user_id, payload.proposal_id)
+        return _booking_response(payload.user_id, result)
+
+    @api.post("/cancel-booking", response_model=BookingActionResponse)
+    def cancel_booking(
+        payload: CancelBookingRequest | None = None,
+    ) -> BookingActionResponse:
+        req = payload or CancelBookingRequest(user_id=settings.default_user_id)
+        result = eng.cancel_booking(req.user_id, req.proposal_id)
+        return _booking_response(req.user_id, result)
 
     @api.post("/chat", response_model=ChatResponse)
     def chat(payload: ChatRequest) -> ChatResponse:

@@ -5,12 +5,16 @@ Architecture:
     - Path A (`READ_ONLY_QA`):
         * `read_only_policy_rag`   -> 4-stage compliance-grounded Hybrid RAG
         * `read_only_player_advisory` -> Read-only match pool player lookup
+        * `read_only_contest_listing` -> Deterministic contest and entry listing
         STRUCTURAL GUARANTEE: Path A receives ONLY `ReadOnlyEngineView` which has
         no reference or access to `stage_swap_proposal` or `apply_roster_swap`.
     - Path B (`ACTION_PROPOSAL`):
         * `action_proposal` -> Deterministic replacement computation + Pending Swap Proposal Card
         HUMAN-IN-THE-LOOP GUARANTEE: Path B receives ONLY `ProposalStagingView` which
         has no access to `apply_roster_swap`. Only POST /api/v1/approve-swap executes swaps.
+        * `action_booking_proposal` -> Contest pick + eligibility checks + Pending Booking
+        Card. It receives ONLY `BookingStagingView`, which has no access to
+        `confirm_booking`. Only POST /api/v1/confirm-booking places an entry.
 """
 
 from __future__ import annotations
@@ -22,11 +26,19 @@ from typing import Any, Literal, TypedDict
 from langchain_core.messages import HumanMessage, SystemMessage
 from langgraph.graph import END, START, StateGraph
 
-from backend.fantasy_engine import FantasyEngine, engine as default_engine
+from backend.fantasy_engine import (
+    ContestResolution,
+    FantasyEngine,
+    engine as default_engine,
+)
 from backend.llm_factory import AllProvidersFailedError, LLMFactory, get_llm_factory
 from backend.models import (
+    BookingProposal,
     ChatResponse,
     CitationItem,
+    Contest,
+    ContestEntry,
+    EligibilityCheck,
     FallbackAttempt,
     IntentClassification,
     IntentMode,
@@ -50,13 +62,28 @@ class ReadOnlyEngineView:
     and `stage_swap_proposal` do not exist on this interface).
     """
 
-    __slots__ = ("_read_roster", "_read_user", "_read_match", "_query_players")
+    __slots__ = (
+        "_read_roster",
+        "_read_user",
+        "_read_match",
+        "_query_players",
+        "_list_contests",
+        "_list_entries",
+    )
 
     def __init__(self, target_engine: FantasyEngine) -> None:
         self._read_roster = target_engine.get_roster_state
         self._read_user = target_engine.get_user
         self._read_match = target_engine.get_match
         self._query_players = target_engine.query_available_players
+        self._list_contests = target_engine.list_contests
+        self._list_entries = target_engine.list_entries
+
+    def list_contests(self) -> list[Contest]:
+        return self._list_contests()
+
+    def list_entries(self, user_id: str) -> list[ContestEntry]:
+        return self._list_entries(user_id)
 
     def get_roster_state(self, user_id: str) -> RosterState:
         return self._read_roster(user_id)
@@ -139,6 +166,68 @@ class ProposalStagingView:
         )
 
 
+class BookingStagingView:
+    """Staging-only facade handed to the `action_booking_proposal` node.
+
+    Can read contests, check eligibility and stage a Pending Booking, but
+    structurally omits `confirm_booking` so the agent can NEVER spend money.
+    """
+
+    __slots__ = (
+        "_read_user",
+        "_list_contests",
+        "_resolve_contest",
+        "_check_eligibility",
+        "_build_template",
+        "_stage_booking",
+    )
+
+    def __init__(self, target_engine: FantasyEngine) -> None:
+        self._read_user = target_engine.get_user
+        self._list_contests = target_engine.list_contests
+        self._resolve_contest = target_engine.resolve_contest
+        self._check_eligibility = target_engine.check_booking_eligibility
+        self._build_template = target_engine.build_templated_booking_explanation
+        self._stage_booking = target_engine.stage_booking_proposal
+
+    def get_user(self, user_id: str) -> UserProfile:
+        return self._read_user(user_id)
+
+    def list_contests(self) -> list[Contest]:
+        return self._list_contests()
+
+    def resolve_contest(self, text: str) -> ContestResolution:
+        return self._resolve_contest(text)
+
+    def check_booking_eligibility(
+        self, user_id: str, contest_id: str
+    ) -> list[EligibilityCheck]:
+        return self._check_eligibility(user_id, contest_id)
+
+    def build_templated_booking_explanation(
+        self,
+        contest: Contest,
+        wallet_before: float,
+        wallet_after: float,
+        team_credits_used: float,
+    ) -> str:
+        return self._build_template(contest, wallet_before, wallet_after, team_credits_used)
+
+    def stage_booking_proposal(
+        self,
+        user_id: str,
+        contest_id: str,
+        explanation: str | None = None,
+        provider_used: str = "deterministic-engine",
+    ) -> BookingProposal | None:
+        return self._stage_booking(
+            user_id=user_id,
+            contest_id=contest_id,
+            explanation=explanation,
+            provider_used=provider_used,
+        )
+
+
 class AgentState(TypedDict, total=False):
     user_id: str
     message: str
@@ -149,8 +238,10 @@ class AgentState(TypedDict, total=False):
     router_rationale: str
     router_provider: str
     target_player_hint: str | None
+    contest_hint: str | None
     answer: str
     proposal: SwapProposal | None
+    booking_proposal: BookingProposal | None
     sub_queries: list[str]
     citations: list[CitationItem]
     provider_used: str
@@ -185,6 +276,65 @@ _PLAYER_ADVISORY_RE = re.compile(
 )
 
 
+# Booking must be phrased as a command: the verb sits where an imperative would.
+_BOOKING_VERB = (
+    r"(?:book(?!ing)\b|enter\b|join\b|register\s+me\b|sign\s+me\s+up\b|"
+    r"put\s+me\s+(?:in|into|on)\b|get\s+me\s+(?:in|into)\b|add\s+me\s+(?:to|in|into)\b|"
+    r"place\s+(?:a|the|my|an)\s+(?:\$?\d+(?:\.\d+)?\s+(?:dollar\s+)?)?(?:bet|entry|wager)\b|"
+    r"bet\s+(?=on\b|\$|\d))"
+)
+_POLITE_LEAD = (
+    r"^\s*(?:(?:hey|hi|ok|okay|yes|yeah|sure|thanks|so|now|then|twelfthman)\b[\s,!]*)*"
+    r"(?:(?:please|pls|just|kindly)\s+)*"
+    r"(?:(?:can|could|would|will)\s+you\s+|i(?:'d|\s+would)\s+like\s+(?:you\s+)?to\s+|"
+    r"i\s+(?:want|wanna|need)\s+(?:you\s+)?(?:to\s+)?|let(?:'s|\s+us|\s+me)\s+|"
+    r"go\s+ahead\s+and\s+)?"
+    r"(?:(?:please|pls|just|also)\s+)*"
+)
+_IMPERATIVE_BOOK_RE = re.compile(_POLITE_LEAD + _BOOKING_VERB, re.IGNORECASE)
+# "Find a cheap contest and enter me"
+_FIND_THEN_BOOK_RE = re.compile(
+    _POLITE_LEAD
+    + r"(?:find|pick|choose|select|get|grab)\b[^?]*?(?:\band\b|\bthen\b|,)\s+"
+    + r"(?:(?:please|then|just)\s+)*"
+    + _BOOKING_VERB,
+    re.IGNORECASE,
+)
+_HOW_TO_RE = re.compile(r"\bhow\s+(?:do|can|to|does|would|should)\b", re.IGNORECASE)
+
+# "What contests are open?" style questions get a deterministic listing, not policy RAG.
+_CONTEST_LISTING_RE = re.compile(
+    r"\b(?:(?:what|which)\s+(?:(?:paid|free|cheap|open|available)\s+)*(?:contests|leagues)\s+"
+    r"(?:are\s+(?:there|open|available|live|running|on)\b|(?:can|could)\s+i\s+(?:join|enter|book|play)\b|"
+    r"am\s+i\s+(?:in|entered))|"
+    r"what\s+(?:are\s+)?(?:the\s+)?(?:open|available)\s+contests|"
+    r"(?:show|list|see|view)\s+(?:me\s+)?(?:(?:all|the|open|available|my|today's)\s+)*"
+    r"(?:contests|leagues|entries|bookings)|"
+    r"(?:are\s+there\s+)?any\s+(?:open|available|cheap|free)\s+contests|"
+    r"my\s+(?:contest\s+)?(?:entries|bookings))\b",
+    re.IGNORECASE,
+)
+# Listing phrasing that is really a compliance or rules question stays with RAG.
+_COMPLIANCE_TOPIC_RE = re.compile(
+    r"\b(state|washington|idaho|montana|nevada|texas|ontario|canada|kyc|withdraw\w*|rules?|legal)\b",
+    re.IGNORECASE,
+)
+
+
+def _is_booking_command(message: str) -> bool:
+    text = message.replace("\u2019", "'")
+    if _HOW_TO_RE.search(text):
+        return False
+    return any(
+        _IMPERATIVE_BOOK_RE.match(sentence) or _FIND_THEN_BOOK_RE.match(sentence)
+        for sentence in re.split(r"(?<=[.!?;])\s+", text)
+    )
+
+
+def _is_contest_listing_question(message: str) -> bool:
+    return bool(_CONTEST_LISTING_RE.search(message)) and not _COMPLIANCE_TOPIC_RE.search(message)
+
+
 def heuristic_route_intent(message: str) -> IntentClassification:
     """Deterministic fallback intent classifier used when ALL LLM providers fail.
 
@@ -212,6 +362,14 @@ def heuristic_route_intent(message: str) -> IntentClassification:
             intent_subtype=IntentSubtype.ROSTER_SWAP,
             rationale="Heuristic router matched a direct user request to swap/replace a player.",
             target_player_hint=text,
+        )
+
+    if _is_booking_command(text):
+        return IntentClassification(
+            mode=IntentMode.ACTION_PROPOSAL,
+            intent_subtype=IntentSubtype.CONTEST_BOOKING,
+            rationale="Heuristic router matched an explicit contest booking command.",
+            contest_hint=text,
         )
 
     if _PLAYER_ADVISORY_RE.search(text):
@@ -273,6 +431,37 @@ def _parse_advisory_filters(message: str) -> tuple[PlayerRole | None, float | No
     return role, max_credits, team
 
 
+_NUMBER_RE = re.compile(r"(?<![A-Za-z_\d.])\d+(?:,\d{3})*(?:\.\d+)?")
+_FALSE_CONFIRMATION_RE = re.compile(
+    r"\b(?:you(?:'re|\s+are|\s+have\s+been)\s+(?:now\s+)?(?:booked|entered|registered|in\b)|"
+    r"(?:has|have)\s+been\s+(?:booked|placed|confirmed|entered)|"
+    r"(?:booking|entry|bet)\s+(?:is\s+)?(?:confirmed|placed|complete)|successfully|"
+    r"\bi(?:'ve|\s+have)?\s+(?:just\s+)?(?:booked|entered|placed|confirmed|registered))",
+    re.IGNORECASE,
+)
+_CONFIRM_PROMPT = "Nothing is booked or charged until you tap Confirm booking."
+
+
+def _numbers_in(text: str) -> set[float]:
+    return {float(n.replace(",", "")) for n in _NUMBER_RE.findall(text)}
+
+
+def _is_safe_booking_summary(summary: str, fact_sheet: str) -> bool:
+    """Reject LLM wording that invents a number or claims the booking already happened."""
+    normalized = summary.replace("\u2019", "'")
+    return _numbers_in(normalized) <= _numbers_in(fact_sheet) and not _FALSE_CONFIRMATION_RE.search(
+        normalized
+    )
+
+
+def _describe_contest(contest: Contest) -> str:
+    fee = f"${contest.entry_fee:.2f} entry" if contest.entry_fee else "free entry"
+    return (
+        f"- {contest.name}: {fee}, ${contest.prize_pool:,.2f} prize pool, "
+        f"{contest.spots_left} spots left"
+    )
+
+
 class TwelfthmanAgentGraph:
     """Compiled LangGraph state machine enforcing dual-mode intent routing."""
 
@@ -289,6 +478,7 @@ class TwelfthmanAgentGraph:
         # Structurally isolated facades:
         self.read_only_view = ReadOnlyEngineView(target_engine)
         self.staging_view = ProposalStagingView(target_engine)
+        self.booking_view = BookingStagingView(target_engine)
 
         self._graph = self._compile_graph()
 
@@ -296,6 +486,7 @@ class TwelfthmanAgentGraph:
         # Capture strictly scoped views inside node closures
         ro_view = self.read_only_view
         staging_view = self.staging_view
+        booking_view = self.booking_view
         rag = self._rag
         llm = self._llm
 
@@ -326,6 +517,11 @@ class TwelfthmanAgentGraph:
                 "   - Asking 'Who is a safe backup batter under 9.0 credits?' is `READ_ONLY_QA` (`PLAYER_ADVISORY`).\n"
                 "2. `ACTION_PROPOSAL` (`ROSTER_SWAP`): ONLY when the user explicitly commands or requests "
                 "swapping/replacing a player in their saved fantasy roster (e.g., 'Swap out my injured batter for the top recommended replacement').\n"
+                "3. `ACTION_PROPOSAL` (`CONTEST_BOOKING`): ONLY when the user commands booking, entering, joining "
+                "or betting on a contest (e.g., 'Book me into the $10 head-to-head', 'Enter me in the mega'). "
+                "Set `contest_hint` to the user's own words for the contest.\n"
+                "   - 'How do I join a contest?', 'Can I book in Washington?' and 'What contests are open?' "
+                "are `READ_ONLY_QA` (`POLICY_RAG`).\n"
                 "When uncertain, ALWAYS default to `READ_ONLY_QA`."
             )
 
@@ -353,6 +549,7 @@ class TwelfthmanAgentGraph:
                 "router_rationale": classification.rationale,
                 "router_provider": router_provider,
                 "target_player_hint": classification.target_player_hint,
+                "contest_hint": classification.contest_hint,
                 "fallbacks_tried": fallbacks,
             }
 
@@ -604,13 +801,222 @@ class TwelfthmanAgentGraph:
                 "fallbacks_tried": fallbacks,
             }
 
+        def read_only_contest_listing_node(state: AgentState) -> AgentState:
+            """Path A-3: Deterministic contest and entry listing (no LLM, no writes)."""
+            user_id = state.get("user_id", "usr_901")
+            user = ro_view.get_user(user_id)
+            entries = ro_view.list_entries(user_id)
+            entered = (
+                ", ".join(f"{e.contest_name} (${e.entry_fee:.2f})" for e in entries) or "none"
+            )
+            answer = "\n".join(
+                [
+                    "Contests for this match:",
+                    *(_describe_contest(c) for c in ro_view.list_contests()),
+                    f"Your entries: {entered}.",
+                    f"Wallet balance: ${user.wallet_balance:.2f}.",
+                ]
+            )
+            return {
+                "answer": answer,
+                "proposal": None,
+                "sub_queries": ["Deterministic contest catalogue lookup"],
+                "citations": [],
+                "provider_used": "deterministic-engine",
+                "model_used": "python-constraint-solver",
+                "fallbacks_tried": list(state.get("fallbacks_tried", [])),
+            }
+
+        def action_booking_proposal_node(state: AgentState) -> AgentState:
+            """Path B-2: Pick a contest, check eligibility, stage a Pending Booking.
+
+            NEVER confirms. Contest choice and every number come from Python; the LLM
+            only words the summary.
+            """
+            user_id = state.get("user_id", "usr_901")
+            message = state.get("message", "")
+            hint = state.get("contest_hint")
+            fallbacks = list(state.get("fallbacks_tried", []))
+            user = booking_view.get_user(user_id)
+            contests = booking_view.list_contests()
+
+            def refuse(answer: str) -> AgentState:
+                return {
+                    "answer": answer,
+                    "proposal": None,
+                    "booking_proposal": None,
+                    "sub_queries": ["Deterministic booking eligibility check"],
+                    "citations": [],
+                    "provider_used": "deterministic-engine",
+                    "model_used": "python-constraint-solver",
+                    "fallbacks_tried": fallbacks,
+                }
+
+            def blocker(contest: Contest) -> EligibilityCheck | None:
+                checks = booking_view.check_booking_eligibility(user_id, contest.id)
+                return next((c for c in checks if c.blocking and not c.passed), None)
+
+            # The user's own words decide. The LLM hint only helps when they name nothing.
+            resolution = booking_view.resolve_contest(message)
+            if resolution.status == "UNSPECIFIED" and hint:
+                from_hint = booking_view.resolve_contest(hint)
+                if from_hint.status == "MATCHED":
+                    resolution = from_hint
+
+            catalogue = "\n".join(_describe_contest(c) for c in contests)
+            if resolution.status in ("NOT_FOUND", "UNRECOGNISED"):
+                return refuse(
+                    "That contest isn't available for this match, so I haven't staged anything. "
+                    f"Here is what you can book:\n{catalogue}"
+                )
+            if resolution.status == "AMBIGUOUS":
+                return refuse(
+                    "I can stage one booking at a time. Which of these would you like?\n"
+                    f"{catalogue}"
+                )
+
+            paid_first = sorted(contests, key=lambda c: (c.entry_fee == 0, c.entry_fee))
+            default_pool = [c for c in paid_first if c.entry_fee > 0 or not resolution.paid_only]
+            candidates = resolution.candidates or default_pool
+            chosen = next((c for c in candidates if blocker(c) is None), None)
+
+            if chosen is None:
+                wanted = candidates[0]
+                failed = blocker(wanted)
+                assert failed is not None
+                cheaper = [
+                    c
+                    for c in paid_first
+                    if c.entry_fee < wanted.entry_fee and blocker(c) is None
+                ]
+                answer = f"I couldn't book {wanted.name}. {failed.detail}"
+                if cheaper:
+                    # Closest paid price first; free only when no paid contest works.
+                    paid = [c for c in cheaper if c.entry_fee > 0]
+                    best = max(paid, key=lambda c: c.entry_fee) if paid else cheaper[0]
+                    fee = f"${best.entry_fee:.2f}" if best.entry_fee else "free"
+                    answer += (
+                        f" You are eligible for {best.name} ({fee}). "
+                        f'Say "Book me into the {best.name}" and I will set it up.'
+                    )
+                return refuse(answer)
+
+            why = ""
+            if not resolution.candidates:
+                why = (
+                    f"You didn't name a contest, so I picked {chosen.name}: the lowest-fee "
+                    f"{'paid ' if chosen.entry_fee else ''}contest you're eligible for."
+                )
+            elif chosen.id != candidates[0].id:
+                skipped = blocker(candidates[0])
+                assert skipped is not None
+                why = (
+                    f"I skipped {candidates[0].name} ({skipped.detail}) and picked "
+                    f"{chosen.name}, the next match you're eligible for."
+                )
+            elif resolution.selector:
+                why = f"{chosen.name} is the {resolution.selector} match for your request."
+            if chosen.entry_fee and (not resolution.candidates or resolution.selector == "cheapest"):
+                free = next(
+                    (c for c in contests if c.entry_fee == 0 and blocker(c) is None), None
+                )
+                if free is not None:
+                    why += f" {free.name} is also open if you'd rather not pay."
+
+            if re.search(r"\btwice\b|\b(?:[2-9]|two|three)\s+(?:entries|teams)\b", message.lower()):
+                why = f"I stage one entry at a time, so this card covers one. {why}".strip()
+
+            checks = booking_view.check_booking_eligibility(user_id, chosen.id)
+            warnings = [c.detail for c in checks if not c.blocking and not c.passed]
+            roster = ro_view.get_roster_state(user_id)
+            templated = booking_view.build_templated_booking_explanation(
+                chosen,
+                user.wallet_balance,
+                round(user.wallet_balance - chosen.entry_fee, 2),
+                roster.total_credits_used,
+            )
+
+            summary = templated
+            provider_used = "deterministic-template"
+            model_used = "python-constraint-solver"
+            try:
+                gen = llm.invoke_text(
+                    [
+                        SystemMessage(
+                            content=(
+                                "You are TWELFTHMAN in Human-in-the-Loop Action Mode. Write a "
+                                "friendly 1-2 sentence summary of the contest entry below using "
+                                "ONLY its numbers. Do not calculate anything and never say it is "
+                                "booked: the user still has to confirm."
+                            )
+                        ),
+                        HumanMessage(content=f"Deterministic Fact Sheet:\n{templated}"),
+                    ],
+                    tier="primary",
+                )
+                fallbacks.extend(gen.fallbacks_tried)
+                if _is_safe_booking_summary(gen.output, templated):
+                    summary = gen.output
+                    provider_used = gen.provider_used
+                    model_used = gen.model_used
+                else:
+                    logger.warning("Discarded booking summary with unverified claims.")
+            except AllProvidersFailedError as exc:
+                logger.warning("Booking narrative failed; using deterministic template: %s", exc)
+                fallbacks.extend(exc.fallbacks_tried)
+
+            explanation = " ".join(
+                part.strip() for part in (why, summary, *warnings, _CONFIRM_PROMPT) if part
+            )
+            proposal = booking_view.stage_booking_proposal(
+                user_id=user_id,
+                contest_id=chosen.id,
+                explanation=explanation,
+                provider_used=provider_used,
+            )
+            if proposal is None:  # eligibility changed between the check and staging
+                return refuse(f"{chosen.name} is no longer available to book. Please try again.")
+
+            citation = CitationItem(
+                chunk_id="deterministic_booking_eligibility",
+                section_title="Deterministic Booking Eligibility Checks",
+                doc_type="fantasy_engine",
+                jurisdiction="ENGINE_VERIFIED",
+                source_file="fantasy_engine.py",
+                rrf_score=1.0,
+                rerank_score=10.0,
+                excerpt=" | ".join(
+                    f"{c.label}: {'OK' if c.passed else 'WARNING'}" for c in proposal.checks
+                ),
+            )
+            return {
+                "answer": explanation,
+                "proposal": None,
+                "booking_proposal": proposal,
+                "sub_queries": [f"Booking eligibility for {chosen.name}"],
+                "citations": [citation],
+                "provider_used": provider_used,
+                "model_used": model_used,
+                "fallbacks_tried": fallbacks,
+            }
+
         def route_after_intent(
             state: AgentState,
-        ) -> Literal["read_only_policy_rag", "read_only_player_advisory", "action_proposal"]:
+        ) -> Literal[
+            "read_only_policy_rag",
+            "read_only_player_advisory",
+            "read_only_contest_listing",
+            "action_proposal",
+            "action_booking_proposal",
+        ]:
             mode = state.get("mode", IntentMode.READ_ONLY_QA)
             subtype = state.get("intent_subtype", IntentSubtype.POLICY_RAG)
             if mode == IntentMode.ACTION_PROPOSAL:
+                if subtype == IntentSubtype.CONTEST_BOOKING:
+                    return "action_booking_proposal"
                 return "action_proposal"
+            if _is_contest_listing_question(state.get("message", "")):
+                return "read_only_contest_listing"
             if subtype == IntentSubtype.PLAYER_ADVISORY:
                 return "read_only_player_advisory"
             return "read_only_policy_rag"
@@ -620,6 +1026,8 @@ class TwelfthmanAgentGraph:
         builder.add_node("read_only_policy_rag", read_only_policy_rag_node)
         builder.add_node("read_only_player_advisory", read_only_player_advisory_node)
         builder.add_node("action_proposal", action_proposal_node)
+        builder.add_node("read_only_contest_listing", read_only_contest_listing_node)
+        builder.add_node("action_booking_proposal", action_booking_proposal_node)
 
         builder.add_edge(START, "intent_router")
         builder.add_conditional_edges(
@@ -629,11 +1037,15 @@ class TwelfthmanAgentGraph:
                 "read_only_policy_rag": "read_only_policy_rag",
                 "read_only_player_advisory": "read_only_player_advisory",
                 "action_proposal": "action_proposal",
+                "read_only_contest_listing": "read_only_contest_listing",
+                "action_booking_proposal": "action_booking_proposal",
             },
         )
         builder.add_edge("read_only_policy_rag", END)
         builder.add_edge("read_only_player_advisory", END)
         builder.add_edge("action_proposal", END)
+        builder.add_edge("read_only_contest_listing", END)
+        builder.add_edge("action_booking_proposal", END)
         return builder.compile()
 
     def run_chat(self, message: str, user_id: str = "usr_901") -> ChatResponse:
@@ -649,10 +1061,15 @@ class TwelfthmanAgentGraph:
         mode = final.get("mode", IntentMode.READ_ONLY_QA)
         subtype = final.get("intent_subtype", IntentSubtype.POLICY_RAG)
         proposal = final.get("proposal")
+        booking_proposal = final.get("booking_proposal")
 
         badge: Literal["Read-Only Q&A Mode", "Human-in-the-Loop Action Mode"] = (
             "Human-in-the-Loop Action Mode"
-            if (mode == IntentMode.ACTION_PROPOSAL or proposal is not None)
+            if (
+                mode == IntentMode.ACTION_PROPOSAL
+                or proposal is not None
+                or booking_proposal is not None
+            )
             else "Read-Only Q&A Mode"
         )
 
@@ -672,6 +1089,7 @@ class TwelfthmanAgentGraph:
             mode=mode,
             mode_badge=badge,
             proposal=proposal,
+            booking_proposal=booking_proposal,
             rag_trace=trace,
             roster_mutated=False,
         )

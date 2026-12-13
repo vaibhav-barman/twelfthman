@@ -35,7 +35,10 @@ function initialWelcomeMessage(): ChatMessage {
 export default function App() {
   const [appState, setAppState] = useState<AppStateResponse | null>(null)
   const [llmHealth, setLlmHealth] = useState<LlmHealthResponse | null>(null)
-  const [messages, setMessages] = useState<ChatMessage[]>([initialWelcomeMessage()])
+  const [messages, setMessages] = useState<(ChatMessage & { isError?: boolean })[]>([
+    initialWelcomeMessage(),
+  ])
+  const [bookingBusy, setBookingBusy] = useState<'confirm' | 'cancel' | null>(null)
   const [activeModeBadge, setActiveModeBadge] = useState<ModeBadge>('Read-Only Q&A Mode')
   const [isLoading, setIsLoading] = useState(true)
   const [isSimulating, setIsSimulating] = useState(false)
@@ -116,6 +119,49 @@ export default function App() {
       setErrorBanner(err instanceof Error ? err.message : 'Swap approval failed.')
     } finally {
       setIsApproving(false)
+    }
+  }
+
+  const handleBooking = async (action: 'confirm' | 'cancel') => {
+    const proposalId = appState?.pending_booking?.proposal_id
+    if (!proposalId) return
+    setErrorBanner(null)
+    setBookingBusy(action)
+    try {
+      const res =
+        action === 'confirm'
+          ? await api.confirmBooking(proposalId)
+          : await api.cancelBooking(proposalId)
+      setAppState(res.state)
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `booking-${Date.now()}`,
+          role: 'system',
+          text: res.confirmation_message,
+          timestamp: nowLabel(),
+        },
+      ])
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : 'Request failed.'
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `booking-error-${Date.now()}`,
+          role: 'system',
+          text: `${action === 'confirm' ? 'Not booked' : 'Not cancelled'}. ${reason}`,
+          timestamp: nowLabel(),
+          isError: true,
+        },
+      ])
+      // Drop the card if the server no longer holds this booking.
+      try {
+        setAppState(await api.getState())
+      } catch {
+        // Keep the card so the user can retry once the backend is back.
+      }
+    } finally {
+      setBookingBusy(null)
     }
   }
 
@@ -208,11 +254,17 @@ export default function App() {
             />
             <CopilotDrawer
               modeBadge={
-                appState.pending_proposal || appState.roster.has_unconfirmed_player
+                appState.pending_proposal ||
+                appState.pending_booking ||
+                appState.roster.has_unconfirmed_player
                   ? 'Human-in-the-Loop Action Mode'
                   : activeModeBadge
               }
               pendingProposal={appState.pending_proposal}
+              pendingBooking={appState.pending_booking}
+              bookingBusy={bookingBusy}
+              onConfirmBooking={() => void handleBooking('confirm')}
+              onCancelBooking={() => void handleBooking('cancel')}
               messages={messages}
               llmHealth={llmHealth}
               isSending={isSending}

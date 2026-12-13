@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import ast
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -32,24 +34,31 @@ DEMO_CHIP_4 = "Swap out my injured batter for the top recommended replacement"
 class _RouterTestFakeModel:
     """Deterministic fake LLM for router/RAG/advisory/proposal graph tests."""
 
-    def __init__(self, fail_all: bool = False) -> None:
+    def __init__(
+        self,
+        fail_all: bool = False,
+        text: str | None = None,
+        classification: IntentClassification | None = None,
+    ) -> None:
         self._fail_all = fail_all
+        self._text = text or (
+            "Grounded response verified against policy/stats "
+            "[Source: Head-to-Head vs Mega Contests]."
+        )
+        self._classification = classification
 
     def invoke(self, payload: Any) -> Any:
         if self._fail_all:
             raise RuntimeError("Simulated total LLM outage")
-        return AIMessage(
-            content=(
-                "Grounded response verified against policy/stats "
-                "[Source: Head-to-Head vs Mega Contests]."
-            )
-        )
+        return AIMessage(content=self._text)
 
     def with_structured_output(self, schema: type[BaseModel]):
         def _run(payload: Any) -> Any:
             if self._fail_all:
                 raise RuntimeError("Simulated total structured LLM outage")
             if schema is IntentClassification:
+                if self._classification is not None:
+                    return self._classification
                 msg_text = str(payload[-1].content) if isinstance(payload, list) else str(payload)
                 return heuristic_route_intent(msg_text)
             if schema is SubQueries:
@@ -69,9 +78,11 @@ class _RouterTestFakeModel:
         return RunnableLambda(_run)
 
 
-def _build_test_graph(fail_all: bool = False) -> tuple[FantasyEngine, TwelfthmanAgentGraph]:
+def _build_test_graph(
+    fail_all: bool = False, **fake_options: Any
+) -> tuple[FantasyEngine, TwelfthmanAgentGraph]:
     eng = FantasyEngine()
-    fake = _RouterTestFakeModel(fail_all=fail_all)
+    fake = _RouterTestFakeModel(fail_all=fail_all, **fake_options)
     spec = ProviderSpec(
         name="mock_gemini",
         display_label="Mock Gemini",
@@ -167,3 +178,284 @@ def test_total_llm_outage_degrades_gracefully_for_both_paths() -> None:
     assert "Deterministic Engine Recommendation" in action_resp.answer
     # Still NOT applied automatically
     assert any(p.id == "ind_bat_1" for p in eng.get_roster_state("usr_901").players)
+
+
+# --- Contest booking path ---
+
+
+def _money_snapshot(eng: FantasyEngine) -> tuple[float, int, list[int]]:
+    return (
+        eng.get_user("usr_901").wallet_balance,
+        len(eng.list_entries("usr_901")),
+        [c.spots_filled for c in eng.list_contests()],
+    )
+
+
+@pytest.mark.parametrize(
+    ("message", "contest_id"),
+    [
+        ("Book me into the $10 head-to-head", "ct_h2h_10"),
+        ("enter me in the mega", "ct_mega_25"),
+        ("place a bet on the cheapest contest", "ct_small_5"),
+        ("Find a cheap contest and enter me", "ct_small_5"),
+        ("Can you book me into the free practice?", "ct_free_practice"),
+    ],
+)
+def test_booking_commands_stage_a_proposal_and_write_nothing(
+    message: str, contest_id: str
+) -> None:
+    eng, graph = _build_test_graph()
+    before = _money_snapshot(eng)
+
+    resp = graph.run_chat(message)
+
+    assert resp.mode == IntentMode.ACTION_PROPOSAL
+    assert resp.mode_badge == "Human-in-the-Loop Action Mode"
+    assert resp.rag_trace.intent_subtype == IntentSubtype.CONTEST_BOOKING
+    assert resp.booking_proposal is not None
+    assert resp.booking_proposal.contest.id == contest_id
+    assert resp.booking_proposal.status == "PENDING"
+    assert resp.booking_proposal.explanation == resp.answer
+    assert "Confirm booking" in resp.answer
+    assert resp.proposal is None
+    assert resp.roster_mutated is False
+    assert eng.pending_booking == resp.booking_proposal
+    assert _money_snapshot(eng) == before
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "How do I join a contest?",
+        "Can I book in Washington?",
+        "Which contests can I join?",
+        "What happens if I enter a contest and the match is abandoned?",
+        "Do I need KYC to join the mega?",
+        "Where can I place a bet?",
+        "Don't book anything, just tell me the rules",
+        "I want to know how to enter the mega",
+        "Does swapping now affect my Head-to-Head entry?",
+    ],
+)
+def test_booking_questions_stay_read_only(message: str) -> None:
+    assert heuristic_route_intent(message).mode == IntentMode.READ_ONLY_QA
+    eng, graph = _build_test_graph()
+    resp = graph.run_chat(message)
+    assert resp.mode == IntentMode.READ_ONLY_QA
+    assert resp.booking_proposal is None
+    assert eng.pending_booking is None
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "book me into the $10 head-to-head",
+        "please enter me in the mega",
+        "join the small league",
+        "place a bet on the cheapest contest",
+        "can you book me a contest",
+        "I'd like to join the mega",
+        "sign me up for the free practice",
+        "put me in the h2h",
+        "I'm in Texas. Book me into the mega.",
+        "ok, book it",
+    ],
+)
+def test_heuristic_router_detects_booking_commands(message: str) -> None:
+    result = heuristic_route_intent(message)
+    assert result.mode == IntentMode.ACTION_PROPOSAL
+    assert result.intent_subtype == IntentSubtype.CONTEST_BOOKING
+    assert result.contest_hint == message
+
+
+@pytest.mark.parametrize(
+    "message",
+    [DEMO_CHIP_4, "Can you swap my injured batter?", "replace my bowler"],
+)
+def test_heuristic_swap_routing_is_unchanged(message: str) -> None:
+    assert heuristic_route_intent(message).intent_subtype == IntentSubtype.ROSTER_SWAP
+
+
+def test_booking_facades_cannot_write() -> None:
+    _, graph = _build_test_graph()
+    staging = graph.booking_view
+    assert hasattr(staging, "stage_booking_proposal")
+    for forbidden in (
+        "confirm_booking",
+        "cancel_booking",
+        "apply_roster_swap",
+        "stage_swap_proposal",
+    ):
+        assert not hasattr(staging, forbidden)
+    for view in (graph.read_only_view, graph.staging_view):
+        for forbidden in ("confirm_booking", "cancel_booking", "stage_booking_proposal"):
+            assert not hasattr(view, forbidden)
+
+
+def test_only_the_api_layer_calls_confirm_booking() -> None:
+    backend_dir = Path(__file__).resolve().parents[1]
+    callers = {
+        path.name
+        for path in backend_dir.glob("*.py")
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        if isinstance(node, ast.Attribute) and node.attr == "confirm_booking"
+    }
+    assert callers == {"main.py"}
+
+
+def test_open_contests_question_is_a_deterministic_read_only_listing() -> None:
+    eng, graph = _build_test_graph()
+    for message in ("What contests are open?", "Show me the contests", "What are my entries?"):
+        resp = graph.run_chat(message)
+        assert resp.mode == IntentMode.READ_ONLY_QA, message
+        assert resp.booking_proposal is None
+        assert resp.rag_trace.provider_used == "deterministic-engine", message
+        for contest in eng.list_contests():
+            assert contest.name in resp.answer
+        assert "$45.00" in resp.answer
+    assert eng.pending_booking is None
+
+
+def test_contest_rule_questions_still_use_policy_rag() -> None:
+    _, graph = _build_test_graph()
+    resp = graph.run_chat("What are the rules for Head-to-Head vs Mega contests?")
+    assert resp.rag_trace.provider_used == "mock_gemini"
+
+
+def test_unaffordable_contest_explains_shortfall_and_suggests_cheaper() -> None:
+    eng, graph = _build_test_graph()
+    resp = graph.run_chat("Enter me in the $50 contest")
+
+    assert resp.mode == IntentMode.ACTION_PROPOSAL
+    assert resp.booking_proposal is None
+    assert eng.pending_booking is None
+    assert "$5.00" in resp.answer  # shortfall
+    assert "Mega Contest" in resp.answer  # cheaper eligible suggestion
+    assert "High Roller" in resp.answer
+
+
+@pytest.mark.parametrize(
+    "message", ["book me into the $100 contest", "book me into the Diwali Jackpot"]
+)
+def test_missing_contest_is_never_substituted(message: str) -> None:
+    eng, graph = _build_test_graph()
+    resp = graph.run_chat(message)
+
+    assert resp.booking_proposal is None
+    assert eng.pending_booking is None
+    for contest in eng.list_contests():
+        assert contest.name in resp.answer
+
+
+def test_llm_contest_hint_cannot_override_the_users_words() -> None:
+    hinted = IntentClassification(
+        mode=IntentMode.ACTION_PROPOSAL,
+        intent_subtype=IntentSubtype.CONTEST_BOOKING,
+        rationale="test",
+        contest_hint="mega",
+    )
+    eng, graph = _build_test_graph(classification=hinted)
+    resp = graph.run_chat("book me into the $100 contest")
+    assert resp.booking_proposal is None
+    assert eng.pending_booking is None
+
+
+def test_ambiguous_request_stages_a_sensible_default_and_says_why() -> None:
+    _, graph = _build_test_graph()
+    resp = graph.run_chat("book a contest for me")
+
+    assert resp.booking_proposal is not None
+    assert resp.booking_proposal.contest.id == "ct_small_5"
+    assert "didn't name a contest" in resp.answer
+    assert "Free Practice" in resp.answer
+
+
+def test_default_falls_back_to_free_contest_when_paid_is_not_allowed() -> None:
+    eng, graph = _build_test_graph()
+    eng.get_user("usr_901").state = "WA"
+    resp = graph.run_chat("book a contest for me")
+    assert resp.booking_proposal is not None
+    assert resp.booking_proposal.contest.id == "ct_free_practice"
+
+
+def test_cheapest_request_moves_on_when_the_entry_limit_is_reached() -> None:
+    eng, graph = _build_test_graph()
+    first = eng.stage_booking_proposal("usr_901", "ct_small_5")
+    assert first is not None
+    eng.confirm_booking("usr_901", first.proposal_id)
+
+    resp = graph.run_chat("enter me in the cheapest contest")
+
+    assert resp.booking_proposal is not None
+    assert resp.booking_proposal.contest.id == "ct_h2h_10"
+    assert "Small League" in resp.answer
+
+
+def test_booking_summary_uses_llm_wording() -> None:
+    _, graph = _build_test_graph(text="Your lineup is ready for a head-to-head battle.")
+    resp = graph.run_chat("Book me into the $10 head-to-head")
+    assert "Your lineup is ready for a head-to-head battle." in resp.answer
+    assert resp.booking_proposal is not None
+    assert resp.booking_proposal.provider_used == "mock_gemini"
+
+
+@pytest.mark.parametrize(
+    "bad_text",
+    [
+        "Great news, your $999.00 bonus covers this entry.",
+        "Your wallet will drop to $20 after this.",
+        "You're booked! Good luck.",
+        "Your entry has been confirmed.",
+    ],
+)
+def test_booking_summary_rejects_invented_numbers_and_false_confirmations(
+    bad_text: str,
+) -> None:
+    _, graph = _build_test_graph(text=bad_text)
+    resp = graph.run_chat("Book me into the $10 head-to-head")
+
+    assert bad_text not in resp.answer
+    assert resp.booking_proposal is not None
+    assert resp.booking_proposal.provider_used == "deterministic-template"
+
+
+def test_total_llm_outage_still_stages_a_booking() -> None:
+    eng, graph = _build_test_graph(fail_all=True)
+    before = _money_snapshot(eng)
+
+    resp = graph.run_chat("Book me into the $10 head-to-head")
+
+    assert resp.rag_trace.router_provider == "heuristic-fallback"
+    assert resp.rag_trace.provider_used == "deterministic-template"
+    assert resp.booking_proposal is not None
+    assert resp.booking_proposal.contest.id == "ct_h2h_10"
+    assert "$45.00" in resp.answer and "$35.00" in resp.answer
+    assert _money_snapshot(eng) == before
+
+
+@pytest.mark.parametrize("message", ["place a bet", "book me into a paid contest"])
+def test_paid_requests_never_fall_back_to_a_free_contest(message: str) -> None:
+    eng, graph = _build_test_graph()
+    eng.get_user("usr_901").state = "WA"
+    resp = graph.run_chat(message)
+
+    assert resp.booking_proposal is None
+    assert eng.pending_booking is None
+    assert "not available in WA" in resp.answer
+    assert "Free Practice" in resp.answer  # offered, not staged
+
+
+def test_request_for_several_entries_says_only_one_is_staged() -> None:
+    _, graph = _build_test_graph()
+    resp = graph.run_chat("enter me in the mega twice")
+    assert resp.booking_proposal is not None
+    assert "one entry at a time" in resp.answer
+
+
+@pytest.mark.parametrize(
+    "bad_text", ["I've booked you into this one.", "I have entered your team."]
+)
+def test_booking_summary_rejects_first_person_confirmations(bad_text: str) -> None:
+    _, graph = _build_test_graph(text=bad_text)
+    resp = graph.run_chat("Book me into the $10 head-to-head")
+    assert bad_text not in resp.answer

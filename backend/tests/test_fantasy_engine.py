@@ -2,10 +2,17 @@
 
 from __future__ import annotations
 
+import json
+import time
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
 import pytest
 
+from backend.config import get_settings
 from backend.fantasy_engine import CREDIT_CAP, MAX_PER_TEAM, FantasyEngine
-from backend.models import PlayerRole, PlayingXIStatus, SwapErrorCode
+from backend.models import BookingErrorCode, PlayerRole, PlayingXIStatus, SwapErrorCode
 
 
 @pytest.fixture()
@@ -159,3 +166,387 @@ def test_query_available_backup_batters_under_9_credits(
     ids = [p.id for p in backups]
     # Yashasvi Jaiswal (8.5 Cr, 108.5) and Tim David (8.0 Cr, 100.0); benched JFM excluded
     assert ids == ["ind_bat_4", "aus_bat_3"]
+
+
+# --- Contest booking ---
+
+
+def _engine_with(tmp_path: Path, mutate: Callable[[dict], None]) -> FantasyEngine:
+    """Engine loaded from a tweaked copy of the mock data."""
+    data = json.loads(get_settings().data_file_path.read_text(encoding="utf-8"))
+    mutate(data)
+    path = tmp_path / "mock_data.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    return FantasyEngine(data_path=path)
+
+
+def _snapshot(eng: FantasyEngine) -> tuple[float, int, dict[str, int]]:
+    return (
+        eng.get_user("usr_901").wallet_balance,
+        len(eng.list_entries("usr_901")),
+        {c.id: c.spots_filled for c in eng.list_contests()},
+    )
+
+
+def _blocking_failures(eng: FantasyEngine, contest_id: str, user_id: str = "usr_901") -> list[str]:
+    return [
+        c.code
+        for c in eng.check_booking_eligibility(user_id, contest_id)
+        if c.blocking and not c.passed
+    ]
+
+
+def test_contest_catalogue_and_seeded_entry(fresh_engine: FantasyEngine) -> None:
+    fees = {c.id: c.entry_fee for c in fresh_engine.list_contests()}
+    assert fees == {
+        "ct_h2h_10": 10.0,
+        "ct_mega_25": 25.0,
+        "ct_small_5": 5.0,
+        "ct_free_practice": 0.0,
+        "ct_high_50": 50.0,
+    }
+    entries = fresh_engine.list_entries("usr_901")
+    assert [(e.contest_id, e.entry_fee) for e in entries] == [("ct_h2h_10", 10.0)]
+
+    state = fresh_engine.get_app_state("usr_901")
+    assert len(state.contests) == 5
+    assert len(state.entries) == 1
+    assert state.pending_booking is None
+
+
+def test_staging_a_booking_writes_nothing(fresh_engine: FantasyEngine) -> None:
+    before = _snapshot(fresh_engine)
+    proposal = fresh_engine.stage_booking_proposal("usr_901", "ct_h2h_10")
+
+    assert proposal is not None
+    assert proposal.status == "PENDING"
+    assert proposal.entry_fee == 10.0
+    assert proposal.wallet_before == 45.0
+    assert proposal.wallet_after == 35.0
+    assert proposal.team_size == 11
+    assert proposal.team_credits_used == 98.5
+    assert all(c.passed for c in proposal.checks)
+    assert proposal.explanation
+    assert fresh_engine.pending_booking == proposal
+    assert fresh_engine.get_app_state("usr_901").pending_booking == proposal
+    assert _snapshot(fresh_engine) == before
+
+
+def test_confirm_booking_debits_wallet_and_records_entry(fresh_engine: FantasyEngine) -> None:
+    proposal = fresh_engine.stage_booking_proposal("usr_901", "ct_h2h_10")
+    assert proposal is not None
+    filled_before = fresh_engine.get_contest("ct_h2h_10").spots_filled
+
+    result = fresh_engine.confirm_booking("usr_901", proposal.proposal_id)
+
+    assert result.success is True
+    assert result.wallet_balance == 35.0
+    assert result.entry is not None
+    assert result.entry.contest_id == "ct_h2h_10"
+    assert result.entry.team_credits_used == 98.5
+    assert result.confirmation_message
+    assert fresh_engine.get_user("usr_901").wallet_balance == 35.0
+    assert fresh_engine.get_contest("ct_h2h_10").spots_filled == filled_before + 1
+    assert len(fresh_engine.list_entries("usr_901")) == 2
+    assert fresh_engine.pending_booking is None
+    assert "Head-to-Head" in fresh_engine.get_match().toss_feed[0].message
+
+
+def test_returned_contests_and_entries_are_snapshots(fresh_engine: FantasyEngine) -> None:
+    before = fresh_engine.get_app_state("usr_901")
+    proposal = fresh_engine.stage_booking_proposal("usr_901", "ct_h2h_10")
+    assert proposal is not None
+    filled = proposal.contest.spots_filled
+    fresh_engine.confirm_booking("usr_901", proposal.proposal_id)
+
+    assert proposal.contest.spots_filled == filled
+    assert len(before.entries) == 1
+    fresh_engine.list_contests()[0].spots_filled = 0
+    assert fresh_engine.list_contests()[0].spots_filled != 0
+
+
+def test_double_confirm_does_not_double_debit(fresh_engine: FantasyEngine) -> None:
+    proposal = fresh_engine.stage_booking_proposal("usr_901", "ct_h2h_10")
+    assert proposal is not None
+    assert fresh_engine.confirm_booking("usr_901", proposal.proposal_id).success
+
+    second = fresh_engine.confirm_booking("usr_901", proposal.proposal_id)
+
+    assert second.success is False
+    assert second.error_code == BookingErrorCode.NO_PENDING_BOOKING
+    assert fresh_engine.get_user("usr_901").wallet_balance == 35.0
+    assert len(fresh_engine.list_entries("usr_901")) == 2
+
+
+def test_concurrent_confirms_place_exactly_one_entry(
+    fresh_engine: FantasyEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    proposal = fresh_engine.stage_booking_proposal("usr_901", "ct_h2h_10")
+    assert proposal is not None
+    real_check = fresh_engine.check_booking_eligibility
+
+    def _slow_check(user_id: str, contest_id: str):
+        checks = real_check(user_id, contest_id)
+        time.sleep(0.05)  # widen the check-then-debit window
+        return checks
+
+    monkeypatch.setattr(fresh_engine, "check_booking_eligibility", _slow_check)
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        results = list(
+            pool.map(
+                lambda _: fresh_engine.confirm_booking("usr_901", proposal.proposal_id),
+                range(4),
+            )
+        )
+
+    assert sum(r.success for r in results) == 1
+    assert fresh_engine.get_user("usr_901").wallet_balance == 35.0
+    assert len(fresh_engine.list_entries("usr_901")) == 2
+
+
+def test_confirm_requires_the_matching_proposal_id(fresh_engine: FantasyEngine) -> None:
+    before = _snapshot(fresh_engine)
+    none_staged = fresh_engine.confirm_booking("usr_901", "book_anything")
+    assert none_staged.error_code == BookingErrorCode.NO_PENDING_BOOKING
+
+    first = fresh_engine.stage_booking_proposal("usr_901", "ct_h2h_10")
+    second = fresh_engine.stage_booking_proposal("usr_901", "ct_mega_25")
+    assert first is not None and second is not None
+
+    stale = fresh_engine.confirm_booking("usr_901", first.proposal_id)
+    assert stale.error_code == BookingErrorCode.NO_PENDING_BOOKING
+    assert fresh_engine.pending_booking == second
+    assert _snapshot(fresh_engine) == before
+
+
+@pytest.mark.parametrize(
+    ("change", "expected"),
+    [
+        (lambda e: setattr(e.get_user("usr_901"), "wallet_balance", 3.0), "INSUFFICIENT_FUNDS"),
+        (lambda e: setattr(e.get_match(), "lock_countdown_seconds", 0), "CONTEST_LOCKED"),
+        (lambda e: setattr(e.get_user("usr_901"), "state", "WA"), "STATE_RESTRICTED"),
+        (lambda e: setattr(e.get_user("usr_901"), "kyc_verified", False), "KYC_REQUIRED"),
+    ],
+)
+def test_confirm_revalidates_every_check(
+    fresh_engine: FantasyEngine, change: Callable, expected: str
+) -> None:
+    proposal = fresh_engine.stage_booking_proposal("usr_901", "ct_h2h_10")
+    assert proposal is not None
+    change(fresh_engine)
+    before = _snapshot(fresh_engine)
+
+    result = fresh_engine.confirm_booking("usr_901", proposal.proposal_id)
+
+    assert result.success is False
+    assert result.error_code == BookingErrorCode(expected)
+    assert result.error_message
+    assert _snapshot(fresh_engine) == before
+
+
+def test_insufficient_funds_reports_shortfall_and_stages_nothing(
+    fresh_engine: FantasyEngine,
+) -> None:
+    assert _blocking_failures(fresh_engine, "ct_high_50") == ["INSUFFICIENT_FUNDS"]
+    funds = next(
+        c
+        for c in fresh_engine.check_booking_eligibility("usr_901", "ct_high_50")
+        if c.code == "INSUFFICIENT_FUNDS"
+    )
+    assert "$5.00" in funds.detail
+    assert fresh_engine.stage_booking_proposal("usr_901", "ct_high_50") is None
+    assert fresh_engine.pending_booking is None
+
+
+def test_unknown_contest_and_user_are_blocked(fresh_engine: FantasyEngine) -> None:
+    assert _blocking_failures(fresh_engine, "ct_nope") == ["CONTEST_NOT_FOUND"]
+    assert _blocking_failures(fresh_engine, "ct_h2h_10", "usr_000") == ["USER_NOT_FOUND"]
+    assert fresh_engine.stage_booking_proposal("usr_901", "ct_nope") is None
+    assert fresh_engine.stage_booking_proposal("usr_000", "ct_h2h_10") is None
+    result = fresh_engine.confirm_booking("usr_000", "book_x")
+    assert result.error_code == BookingErrorCode.USER_NOT_FOUND
+
+
+@pytest.mark.parametrize("state", ["WA", "ID", "MT", "NV", "ON"])
+def test_restricted_states_block_paid_but_not_free(tmp_path: Path, state: str) -> None:
+    eng = _engine_with(tmp_path, lambda d: d["user"].update(state=state))
+    assert _blocking_failures(eng, "ct_h2h_10") == ["STATE_RESTRICTED"]
+    assert _blocking_failures(eng, "ct_free_practice") == []
+
+
+def test_kyc_is_required_for_paid_contests_only(tmp_path: Path) -> None:
+    eng = _engine_with(tmp_path, lambda d: d["user"].update(kyc_verified=False))
+    assert _blocking_failures(eng, "ct_h2h_10") == ["KYC_REQUIRED"]
+    assert _blocking_failures(eng, "ct_free_practice") == []
+
+
+def test_full_contest_is_blocked(tmp_path: Path) -> None:
+    def _fill(data: dict) -> None:
+        for contest in data["contests"]:
+            contest["spots_filled"] = contest["spots_total"]
+
+    eng = _engine_with(tmp_path, _fill)
+    assert _blocking_failures(eng, "ct_h2h_10") == ["CONTEST_FULL"]
+
+
+def test_locked_match_blocks_every_contest(tmp_path: Path) -> None:
+    eng = _engine_with(tmp_path, lambda d: d["match"].update(lock_countdown_seconds=0))
+    assert _blocking_failures(eng, "ct_free_practice") == ["CONTEST_LOCKED"]
+
+
+def test_max_entries_per_user_is_enforced(fresh_engine: FantasyEngine) -> None:
+    # Seeded entry + 2 more = 3 (the H2H cap)
+    for _ in range(2):
+        proposal = fresh_engine.stage_booking_proposal("usr_901", "ct_h2h_10")
+        assert proposal is not None
+        assert fresh_engine.confirm_booking("usr_901", proposal.proposal_id).success
+
+    assert _blocking_failures(fresh_engine, "ct_h2h_10") == ["MAX_ENTRIES_REACHED"]
+    assert fresh_engine.stage_booking_proposal("usr_901", "ct_h2h_10") is None
+
+
+def test_invalid_saved_xi_is_blocked(tmp_path: Path) -> None:
+    eng = _engine_with(tmp_path, lambda d: d["saved_roster_ids"].pop())
+    assert _blocking_failures(eng, "ct_free_practice") == ["ROSTER_INVALID"]
+
+
+def test_flagged_player_warns_without_blocking(fresh_engine: FantasyEngine) -> None:
+    fresh_engine.apply_toss_status_update("ind_bat_1", PlayingXIStatus.INJURED, "Hamstring")
+    proposal = fresh_engine.stage_booking_proposal("usr_901", "ct_h2h_10")
+
+    assert proposal is not None
+    warnings = [c for c in proposal.checks if not c.passed]
+    assert [(c.code, c.blocking) for c in warnings] == [("PLAYER_NOT_CONFIRMED", False)]
+    assert "Suryakumar Yadav" in warnings[0].detail
+    assert "Suryakumar Yadav" in proposal.explanation
+    assert fresh_engine.confirm_booking("usr_901", proposal.proposal_id).success
+
+
+def test_cancel_booking_clears_only_the_matching_proposal(fresh_engine: FantasyEngine) -> None:
+    before = _snapshot(fresh_engine)
+    proposal = fresh_engine.stage_booking_proposal("usr_901", "ct_h2h_10")
+    assert proposal is not None
+
+    wrong = fresh_engine.cancel_booking("usr_901", "book_other")
+    assert wrong.error_code == BookingErrorCode.NO_PENDING_BOOKING
+    assert fresh_engine.pending_booking == proposal
+
+    assert fresh_engine.cancel_booking("usr_901", proposal.proposal_id).success
+    assert fresh_engine.pending_booking is None
+    assert fresh_engine.confirm_booking("usr_901", proposal.proposal_id).success is False
+    again = fresh_engine.cancel_booking("usr_901")
+    assert again.error_code == BookingErrorCode.NO_PENDING_BOOKING
+    assert _snapshot(fresh_engine) == before
+
+
+def test_reset_restores_bookings_wallet_and_spots(fresh_engine: FantasyEngine) -> None:
+    before = _snapshot(fresh_engine)
+    proposal = fresh_engine.stage_booking_proposal("usr_901", "ct_h2h_10")
+    assert proposal is not None
+    fresh_engine.confirm_booking("usr_901", proposal.proposal_id)
+    fresh_engine.stage_booking_proposal("usr_901", "ct_small_5")
+
+    fresh_engine.reset_state()
+
+    assert fresh_engine.pending_booking is None
+    assert _snapshot(fresh_engine) == before
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Book me into the $10 head-to-head", "ct_h2h_10"),
+        ("join the h2h", "ct_h2h_10"),
+        ("enter me in the Mega Head-to-Head ($10 Entry)", "ct_h2h_10"),
+        ("put me in a 1v1", "ct_h2h_10"),
+        ("put me in a 1 on 1", "ct_h2h_10"),
+        ("join the 10 dollar contest", "ct_h2h_10"),
+        ("enter me in the mega", "ct_mega_25"),
+        ("enter me in the $25 mega contest", "ct_mega_25"),
+        ("book the high roller", "ct_high_50"),
+        ("Enter me in the $50 contest", "ct_high_50"),
+        ("book the fifty dollar mega", "ct_high_50"),
+        ("join the small league", "ct_small_5"),
+        ("join the 5-player league", "ct_small_5"),
+        ("book the free practice", "ct_free_practice"),
+        ("join the $0 contest", "ct_free_practice"),
+        ("place a bet on the cheapest contest", "ct_small_5"),
+        ("Find a cheap contest and enter me", "ct_small_5"),
+        ("book me into the biggest contest", "ct_mega_25"),
+        ("join ct_mega_25", "ct_mega_25"),
+        ("Book the mega, not the head-to-head", "ct_mega_25"),
+        ("Feel free to book me into the mega for tonight's match", "ct_mega_25"),
+    ],
+)
+def test_resolve_contest_matches(fresh_engine: FantasyEngine, text: str, expected: str) -> None:
+    resolution = fresh_engine.resolve_contest(text)
+    assert resolution.status == "MATCHED"
+    assert resolution.candidates[0].id == expected
+
+
+def test_every_contest_resolves_from_its_own_name_and_fee(fresh_engine: FantasyEngine) -> None:
+    for contest in fresh_engine.list_contests():
+        for text in (
+            f"Book me into the {contest.name}",
+            f"Book me into the {contest.name} (${contest.entry_fee:g} entry)",
+        ):
+            resolution = fresh_engine.resolve_contest(text)
+            assert [c.id for c in resolution.candidates] == [contest.id], text
+
+
+@pytest.mark.parametrize(
+    ("text", "status"),
+    [
+        ("book me into the $100 contest", "NOT_FOUND"),
+        ("book the $7 head-to-head", "NOT_FOUND"),
+        ("enter me in the 100 mega", "NOT_FOUND"),
+        ("join the $10 mega", "NOT_FOUND"),
+        ("join ct_mega_99", "NOT_FOUND"),
+        ("book me into the Diwali Jackpot", "UNRECOGNISED"),
+        ("book me into the Diwali mega", "UNRECOGNISED"),
+        ("join the winner takes all", "UNRECOGNISED"),
+        ("book me into the mega and the head-to-head", "AMBIGUOUS"),
+        ("book a contest for me", "UNSPECIFIED"),
+        ("Can you book me into a good contest for tonight's match, please?", "UNSPECIFIED"),
+        ("place a bet", "UNSPECIFIED"),
+    ],
+)
+def test_resolve_contest_never_substitutes(
+    fresh_engine: FantasyEngine, text: str, status: str
+) -> None:
+    resolution = fresh_engine.resolve_contest(text)
+    assert resolution.status == status
+    assert resolution.candidates == []
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("book the cheapest head-to-head", "ct_h2h_10"),
+        ("join the biggest mega", "ct_mega_25"),
+        ("enter me in the most expensive mega", "ct_high_50"),
+        ("book 2 entries in the mega", "ct_mega_25"),
+    ],
+)
+def test_resolve_contest_accepts_descriptive_words_before_a_type(
+    fresh_engine: FantasyEngine, text: str, expected: str
+) -> None:
+    resolution = fresh_engine.resolve_contest(text)
+    assert resolution.status == "MATCHED"
+    assert resolution.candidates[0].id == expected
+
+
+@pytest.mark.parametrize(
+    "text", ["bet $10 on India", "place a bet on Australia", "I want to wager on AUS"]
+)
+def test_match_outcome_bets_do_not_resolve_to_a_contest(
+    fresh_engine: FantasyEngine, text: str
+) -> None:
+    assert fresh_engine.resolve_contest(text).status == "UNRECOGNISED"
+
+
+def test_cancel_booking_rejects_unknown_user(fresh_engine: FantasyEngine) -> None:
+    fresh_engine.stage_booking_proposal("usr_901", "ct_h2h_10")
+    result = fresh_engine.cancel_booking("usr_000")
+    assert result.error_code == BookingErrorCode.USER_NOT_FOUND
+    assert fresh_engine.pending_booking is not None

@@ -2,22 +2,44 @@
 
 > **Demo Notice:** All match data, rosters, wallets, and US/Canada compliance policies in this prototype are **synthetic** and provided for demonstration only. Nothing in this application constitutes legal, tax, or financial advice.
 
-**TWELFTHMAN** is a full-stack, zero-external-database agentic AI system built for US/Canada real-money fantasy cricket match-day operations (**India vs Australia T20**). It combines an **Event-Driven Pre-Toss Auto-Swap Agent** (with deterministic Python constraint solving and Human-in-the-Loop approval) and a **4-Stage Compliance-Grounded Hybrid RAG Pipeline** inside a **LangGraph Dual-Mode Intent Router** backed by a **Gemini-first ordered multi-provider LLM fallback chain**.
+**TWELFTHMAN** is a full-stack, zero-external-database agentic AI system built for US/Canada real-money fantasy cricket match-day operations (**India vs Australia T20**). It has a landing page with an AI chat assistant that **answers questions** and **takes actions** (books contest entries, swaps injured players), but never writes anything until you confirm. It combines a **proactive Contest-Booking Agent**, an **Event-Driven Pre-Toss Auto-Swap Agent** (with deterministic Python constraint solving and Human-in-the-Loop approval) and a **4-Stage Compliance-Grounded Hybrid RAG Pipeline** inside a **LangGraph Dual-Mode Intent Router** backed by a **Gemini-first ordered multi-provider LLM fallback chain**.
 
 ---
+
+## What it does
+
+| You say | The agent does |
+| :--- | :--- |
+| "What are points for a maiden over?" | Answers from the policy docs, with citations. Nothing changes. |
+| "Book me into the $10 head-to-head" | Checks KYC, state eligibility, wallet, spots and lock time, then shows a confirm card. The entry is placed only when you click **Confirm booking**. |
+| "Swap out my injured batter" | Finds the best legal replacement and stages it for your approval. |
+
+`/` is the landing page with the chat widget. `/dashboard` is the match-day operations view.
+
+## Why an AI engineer?
+
+A chatbot demo is easy. One that can safely touch a user's money takes engineering:
+
+- **Guardrails live in code, not in prompts.** The nodes that read and stage have no method that writes. Only the confirm endpoints can change a roster or a wallet.
+- **The model never does the math.** Fees, balances, salary caps and eligibility are computed in Python and re-checked at confirm time.
+- **Outages degrade safely.** Four-step provider failover, then a keyword router and templated replies if every provider is down.
+- **Answers are grounded.** Hybrid retrieval with inline citations.
+- **Behaviour is tested.** The test suite asserts that asking a question never changes state.
 
 ## Architecture
 
 ```mermaid
 flowchart TD
-    UI["React + Tailwind 3-Panel Dashboard<br/>(Match & Toss Center | Saved XI | AI Co-Pilot)"]
+    UI["React + Tailwind<br/>Landing page + chat widget (/) | Dashboard (/dashboard)"]
     WEBHOOK["POST /api/v1/webhooks/toss<br/>or /api/v1/simulate-toss"]
     CHAT["POST /api/v1/chat"]
     APPROVE["POST /api/v1/approve-swap<br/>(Explicit Human Approval)"]
+    CONFIRM["POST /api/v1/confirm-booking<br/>(Explicit Human Confirm)"]
 
     UI --> CHAT
     UI --> WEBHOOK
     UI --> APPROVE
+    UI --> CONFIRM
 
     subgraph LG["LangGraph Dual-Mode Intent Router (backend/agent_graph.py)"]
         ROUTER{"Entry Node: Intent Router<br/>Pydantic IntentClassification<br/>(Heuristic Fallback -> READ_ONLY_QA)"}
@@ -33,6 +55,11 @@ flowchart TD
             PROP_NODE["action_proposal<br/>Deterministic Constraint Solver<br/>(100 Cr Cap | Role Balance | Max 7/Team | CONFIRMED)"]
         end
 
+        subgraph PATH_C["Path C — Contest Booking (BookingStagingView: stages ONLY)"]
+            BOOK_NODE["action_booking_proposal<br/>Eligibility checks in Python"]
+        end
+
+        ROUTER -->|"ACTION_PROPOSAL (CONTEST_BOOKING)"| BOOK_NODE
         ROUTER -->|"READ_ONLY_QA (POLICY_RAG)"| RAG_NODE
         ROUTER -->|"READ_ONLY_QA (PLAYER_ADVISORY)"| ADV_NODE
         ROUTER -->|"ACTION_PROPOSAL (ROSTER_SWAP)"| PROP_NODE
@@ -66,6 +93,8 @@ flowchart TD
     PROP_NODE -.-> LLM
     PROP_NODE -->|Pending Swap Proposal Card| UI
     APPROVE --> ENGINE
+    BOOK_NODE -->|Pending Booking Card| UI
+    CONFIRM -->|"confirm_booking() re-checks everything"| ENGINE
     ENGINE -->|Updated XI + Confirmation| UI
 ```
 
@@ -75,6 +104,7 @@ flowchart TD
    - Path A nodes receive `ReadOnlyEngineView`, which exposes **no** `stage_swap_proposal` or `apply_roster_swap` methods.
    - Path B receives `ProposalStagingView`, which can compute replacements and stage a `Pending Swap Proposal Card`, but has **no** `apply_roster_swap`.
    - Only `POST /api/v1/approve-swap` (triggered after the user clicks **Approve Swap**) can invoke `apply_roster_swap`.
+   - Path C receives `BookingStagingView`, which can stage a booking but has **no** `confirm_booking`. Only `POST /api/v1/confirm-booking` debits the wallet, after re-running every eligibility check.
 2. **Deterministic Python Constraint Engine (`backend/fantasy_engine.py`):**
    - The LLM never computes salary caps, team counts, or role splits.
    - Enforces **100.0-credit cap**, **role bounds** (`WK 1–4`, `BAT 3–6`, `AR 1–4`, `BOWL 3–6`), **max 7 players per team**, and **`CONFIRMED` Playing XI status**, ranking replacements by `(venue_avg + recent_form_avg)` descending.
@@ -117,7 +147,7 @@ curl http://127.0.0.1:8000/api/v1/health/llm
 cd frontend && npm install && npm run dev
 ```
 
-Open **http://localhost:5173** in your browser.
+Open **http://localhost:5173** for the landing page and chat widget, or **http://localhost:5173/dashboard** for the match-day dashboard.
 
 ---
 
@@ -155,7 +185,10 @@ All model IDs are driven via `.env` with zero code changes (`backend/.env.exampl
 | `POST` | `/api/v1/webhooks/toss` | Production toss event webhook (`{ player_id, status, reason }`) — triggers Path B if a saved-XI player is `INJURED` or `NOT IN PLAYING XI` |
 | `POST` | `/api/v1/simulate-toss` | Flips star batter (`ind_bat_1`, Suryakumar Yadav) to `INJURED` via the same internal webhook handler and returns the Swap Proposal Card |
 | `POST` | `/api/v1/approve-swap` | Human-in-the-Loop confirmation: re-validates all constraints and executes `apply_roster_swap` |
-| `POST` | `/api/v1/chat` | Dual-Mode Intent Router chat (`{ message }`) returning `{ answer, mode, mode_badge, proposal?, rag_trace }` |
+| `GET` | `/api/v1/contests` | Contest catalogue, the user's entries and wallet balance |
+| `POST` | `/api/v1/confirm-booking` | Human-in-the-Loop confirmation (`{ user_id, proposal_id }`): re-checks eligibility, debits the wallet, creates the entry |
+| `POST` | `/api/v1/cancel-booking` | Discards the pending booking |
+| `POST` | `/api/v1/chat` | Dual-Mode Intent Router chat (`{ message }`) returning `{ answer, mode, mode_badge, proposal?, booking_proposal?, rag_trace }` |
 | `POST` | `/api/v1/reset` | Restores pristine demo state from `backend/mock_data.json` |
 | `GET` | `/api/v1/health/llm` | Reports configured providers, active primary/fast fallback order, and supported models |
 
@@ -198,7 +231,8 @@ twelfthman/
 │   │   ├── App.tsx
 │   │   ├── api.ts
 │   │   ├── types.ts
-│   │   └── components/        # Header, MatchTossCenter, SavedRosterPanel, CopilotDrawer, SwapProposalCard, GroundingTrace
+│   │   ├── landing/           # Landing page + floating chat widget
+│   │   └── components/        # Dashboard panels, swap & booking cards, grounding trace
 │   ├── index.html
 │   ├── package.json
 │   ├── tailwind.config.js
@@ -207,3 +241,9 @@ twelfthman/
 ├── .dockerignore
 └── README.md
 ```
+
+---
+
+## License
+
+[MIT](LICENSE)
