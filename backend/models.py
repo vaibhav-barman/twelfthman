@@ -1,0 +1,316 @@
+"""Strict Pydantic v2 schemas for TWELFTHMAN engine, RAG, LangGraph, and REST API."""
+
+from __future__ import annotations
+
+from enum import Enum
+from typing import Literal
+
+from pydantic import BaseModel, Field, computed_field
+
+
+class PlayerRole(str, Enum):
+    WK = "WK"
+    BAT = "BAT"
+    AR = "AR"
+    BOWL = "BOWL"
+
+
+class PlayingXIStatus(str, Enum):
+    CONFIRMED = "CONFIRMED"
+    BENCHED = "BENCHED"
+    INJURED = "INJURED"
+    NOT_IN_PLAYING_XI = "NOT IN PLAYING XI"
+
+
+class IntentMode(str, Enum):
+    READ_ONLY_QA = "READ_ONLY_QA"
+    ACTION_PROPOSAL = "ACTION_PROPOSAL"
+
+
+class IntentSubtype(str, Enum):
+    POLICY_RAG = "POLICY_RAG"
+    PLAYER_ADVISORY = "PLAYER_ADVISORY"
+    ROSTER_SWAP = "ROSTER_SWAP"
+
+
+class SwapErrorCode(str, Enum):
+    USER_NOT_FOUND = "USER_NOT_FOUND"
+    OUT_PLAYER_NOT_IN_ROSTER = "OUT_PLAYER_NOT_IN_ROSTER"
+    IN_PLAYER_NOT_FOUND = "IN_PLAYER_NOT_FOUND"
+    IN_PLAYER_ALREADY_IN_ROSTER = "IN_PLAYER_ALREADY_IN_ROSTER"
+    IN_PLAYER_NOT_CONFIRMED = "IN_PLAYER_NOT_CONFIRMED"
+    CREDIT_CAP_EXCEEDED = "CREDIT_CAP_EXCEEDED"
+    TEAM_LIMIT_EXCEEDED = "TEAM_LIMIT_EXCEEDED"
+    ROLE_BALANCE_VIOLATION = "ROLE_BALANCE_VIOLATION"
+    NO_ELIGIBLE_REPLACEMENT = "NO_ELIGIBLE_REPLACEMENT"
+    NO_PENDING_PROPOSAL = "NO_PENDING_PROPOSAL"
+
+
+class Player(BaseModel):
+    id: str
+    name: str
+    team: Literal["IND", "AUS"]
+    role: PlayerRole
+    credits: float = Field(gt=0, le=15.0)
+    playing_xi_status: PlayingXIStatus
+    recent_form_avg: float = Field(ge=0)
+    venue_avg: float = Field(ge=0)
+    batting_style: str = ""
+    bowling_style: str = ""
+    injury_note: str | None = None
+    is_captain: bool = False
+    is_vice_captain: bool = False
+
+    @computed_field
+    @property
+    def composite_score(self) -> float:
+        return round(self.venue_avg + self.recent_form_avg, 2)
+
+    @computed_field
+    @property
+    def is_flagged(self) -> bool:
+        return self.playing_xi_status != PlayingXIStatus.CONFIRMED
+
+
+class RosterPlayerView(Player):
+    """Player card serialized with computed display fields."""
+
+
+
+class UserProfile(BaseModel):
+    id: str
+    name: str
+    state: str
+    state_name: str
+    kyc_verified: bool
+    wallet_balance: float = Field(ge=0)
+    active_contest: str
+    contest_entry_fee: float = Field(ge=0)
+
+
+class PitchReport(BaseModel):
+    venue: str
+    city: str
+    surface: str
+    avg_first_innings_score: int
+    pace_wicket_share_pct: int
+    spin_wicket_share_pct: int
+    dew_factor: str
+    summary: str
+
+
+class TossFeedItem(BaseModel):
+    id: str
+    timestamp: str
+    severity: Literal["info", "warning", "alert", "success"]
+    source: str
+    message: str
+
+
+class MatchInfo(BaseModel):
+    match_id: str
+    title: str
+    series: str
+    format: str
+    home_team: str
+    away_team: str
+    lock_countdown_seconds: int
+    toss_status: str
+    pitch_report: PitchReport
+    toss_feed: list[TossFeedItem] = Field(default_factory=list)
+
+
+class RosterState(BaseModel):
+    user_id: str
+    players: list[RosterPlayerView]
+    total_credits_used: float
+    remaining_credits: float
+    credit_cap: float = 100.0
+    role_counts: dict[str, int]
+    team_counts: dict[str, int]
+    flagged_players: list[RosterPlayerView] = Field(default_factory=list)
+    mode_badge: Literal["Read-Only Q&A Mode", "Human-in-the-Loop Action Mode"]
+    has_unconfirmed_player: bool
+
+
+class ConstraintCheckSummary(BaseModel):
+    credit_cap_ok: bool
+    resulting_credits_used: float
+    resulting_credits_left: float
+    role_balance_ok: bool
+    resulting_role_counts: dict[str, int]
+    max_per_team_ok: bool
+    resulting_team_counts: dict[str, int]
+    playing_xi_confirmed: bool
+
+
+class SwapProposal(BaseModel):
+    proposal_id: str
+    user_id: str
+    trigger: Literal["TOSS_WEBHOOK", "USER_CHAT"]
+    status: Literal["PENDING", "APPROVED", "DISMISSED"] = "PENDING"
+    out_player: RosterPlayerView
+    in_player: RosterPlayerView
+    credit_impact: float
+    remaining_credits_after: float
+    venue_avg_delta: float
+    form_avg_delta: float
+    composite_score_delta: float
+    constraints: ConstraintCheckSummary
+    explanation: str
+    provider_used: str = "deterministic-engine"
+    alternatives: list[RosterPlayerView] = Field(default_factory=list)
+
+
+class SwapResult(BaseModel):
+    success: bool
+    error_code: SwapErrorCode | None = None
+    error_message: str | None = None
+    confirmation_message: str | None = None
+    swapped_out: RosterPlayerView | None = None
+    swapped_in: RosterPlayerView | None = None
+    credit_delta: float | None = None
+    updated_roster: RosterState | None = None
+
+
+# --- Structured LLM Outputs ---
+
+
+class IntentClassification(BaseModel):
+    """Strict Pydantic schema for the LangGraph entry Intent Router."""
+
+    mode: IntentMode = Field(
+        description=(
+            "READ_ONLY_QA for any question about rules, scoring, state compliance, "
+            "withdrawals, KYC, or player recommendations with no lineup mutation requested. "
+            "ACTION_PROPOSAL ONLY when the user explicitly commands swapping or replacing "
+            "a player in their saved fantasy roster."
+        )
+    )
+    intent_subtype: IntentSubtype = Field(
+        description=(
+            "POLICY_RAG for rules/compliance/scoring/KYC questions, "
+            "PLAYER_ADVISORY for read-only player stats or backup recommendations, "
+            "ROSTER_SWAP when requesting a concrete roster replacement proposal."
+        )
+    )
+    rationale: str = Field(
+        description="Brief one-sentence explanation of why this mode was chosen."
+    )
+    target_player_hint: str | None = Field(
+        default=None,
+        description="Optional player name, ID, or role hint extracted from the user request.",
+    )
+
+
+class SubQueries(BaseModel):
+    """Stage 2 RAG query decomposition output."""
+
+    queries: list[str] = Field(
+        min_length=1,
+        max_length=3,
+        description="2-3 targeted search sub-queries decomposing the user's question.",
+    )
+
+
+class ChunkRelevanceScore(BaseModel):
+    chunk_id: str
+    relevance_score: float = Field(ge=0.0, le=10.0)
+    reason: str
+
+
+class RerankResult(BaseModel):
+    """Stage 4 RAG LLM reranker output."""
+
+    ranked_chunks: list[ChunkRelevanceScore] = Field(min_length=1)
+
+
+# --- API Payloads & Observability Traces ---
+
+
+class FallbackAttempt(BaseModel):
+    provider: str
+    model: str
+    error: str
+
+
+class CitationItem(BaseModel):
+    chunk_id: str
+    section_title: str
+    doc_type: str
+    jurisdiction: str
+    source_file: str
+    rrf_score: float
+    rerank_score: float | None = None
+    excerpt: str
+
+
+class RagTrace(BaseModel):
+    intent_mode: IntentMode
+    intent_subtype: IntentSubtype
+    router_rationale: str = ""
+    router_provider: str = "deterministic"
+    sub_queries: list[str] = Field(default_factory=list)
+    citations: list[CitationItem] = Field(default_factory=list)
+    provider_used: str = "deterministic"
+    model_used: str = "none"
+    fallbacks_tried: list[FallbackAttempt] = Field(default_factory=list)
+
+
+class TossWebhookRequest(BaseModel):
+    player_id: str
+    status: PlayingXIStatus
+    reason: str | None = None
+    user_id: str = "usr_901"
+
+
+class ApproveSwapRequest(BaseModel):
+    user_id: str = "usr_901"
+    proposal_id: str | None = None
+    out_player_id: str | None = None
+    in_player_id: str | None = None
+
+
+class ChatRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=1500)
+    user_id: str = "usr_901"
+
+
+class ChatResponse(BaseModel):
+    answer: str
+    mode: IntentMode
+    mode_badge: Literal["Read-Only Q&A Mode", "Human-in-the-Loop Action Mode"]
+    proposal: SwapProposal | None = None
+    rag_trace: RagTrace
+    roster_mutated: bool = False
+
+
+class AppStateResponse(BaseModel):
+    project_name: str = "TWELFTHMAN"
+    demo_notice: str = (
+        "Demo only — all match data, rosters, and US/Canada compliance policies are "
+        "synthetic. Not legal, tax, or financial advice."
+    )
+    user: UserProfile
+    match: MatchInfo
+    roster: RosterState
+    pending_proposal: SwapProposal | None = None
+    available_pool_count: int
+
+
+class ProviderHealthItem(BaseModel):
+    order: int
+    provider: str
+    model: str
+    fast_model: str
+    active: bool
+    env_var: str
+    supported_models: list[str] = Field(default_factory=list)
+
+
+class LlmHealthResponse(BaseModel):
+    status: Literal["ready", "degraded_no_llm"]
+    active_count: int
+    primary_order: list[str]
+    fast_order: list[str]
+    providers: list[ProviderHealthItem]

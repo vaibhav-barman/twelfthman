@@ -1,0 +1,644 @@
+"""Deterministic Fantasy Cricket Engine.
+
+All salary-cap arithmetic, role-balance constraints, max-per-team limits,
+candidate ranking, and roster mutations happen strictly in Python.
+The LLM NEVER calculates credits, counts, or constraint validity.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Literal
+
+from backend.config import get_settings
+from backend.models import (
+    AppStateResponse,
+    ConstraintCheckSummary,
+    MatchInfo,
+    Player,
+    PlayerRole,
+    PlayingXIStatus,
+    RosterPlayerView,
+    RosterState,
+    SwapErrorCode,
+    SwapProposal,
+    SwapResult,
+    TossFeedItem,
+    UserProfile,
+)
+
+CREDIT_CAP: float = 100.0
+SQUAD_SIZE: int = 11
+MAX_PER_TEAM: int = 7
+
+ROLE_BOUNDS: dict[PlayerRole, tuple[int, int]] = {
+    PlayerRole.WK: (1, 4),
+    PlayerRole.BAT: (3, 6),
+    PlayerRole.AR: (1, 4),
+    PlayerRole.BOWL: (3, 6),
+}
+
+ROLE_ORDER: list[PlayerRole] = [
+    PlayerRole.WK,
+    PlayerRole.BAT,
+    PlayerRole.AR,
+    PlayerRole.BOWL,
+]
+
+
+def _to_view(player: Player) -> RosterPlayerView:
+    return RosterPlayerView(
+        **player.model_dump(exclude={"composite_score", "is_flagged"})
+    )
+
+
+class FantasyEngine:
+    """In-memory deterministic fantasy cricket rules engine with pristine reset."""
+
+    def __init__(self, data_path: Path | None = None) -> None:
+        self._data_path = data_path or get_settings().data_file_path
+        with self._data_path.open("r", encoding="utf-8") as fh:
+            self._pristine_raw: dict = json.load(fh)
+        self._user: UserProfile
+        self._match: MatchInfo
+        self._players: dict[str, Player]
+        self._saved_roster_ids: list[str]
+        self._default_simulate_player_id: str
+        self._pending_proposal: SwapProposal | None = None
+        self.reset_state()
+
+    def reset_state(self) -> AppStateResponse:
+        """Restore pristine in-memory state from mock_data.json."""
+        snapshot = copy.deepcopy(self._pristine_raw)
+        self._user = UserProfile.model_validate(snapshot["user"])
+        self._match = MatchInfo.model_validate(snapshot["match"])
+        self._players = {
+            p["id"]: Player.model_validate(p) for p in snapshot["players"]
+        }
+        self._saved_roster_ids = list(snapshot["saved_roster_ids"])
+        self._default_simulate_player_id = snapshot.get(
+            "default_simulate_toss_player_id", "ind_bat_1"
+        )
+        self._pending_proposal = None
+        return self.get_app_state(self._user.id)
+
+    def _validate_user(self, user_id: str) -> UserProfile:
+        if user_id != self._user.id:
+            raise KeyError(f"Unknown user_id: {user_id}")
+        return self._user
+
+    @property
+    def default_simulate_player_id(self) -> str:
+        return self._default_simulate_player_id
+
+    @property
+    def pending_proposal(self) -> SwapProposal | None:
+        return self._pending_proposal
+
+    def clear_pending_proposal(self) -> None:
+        self._pending_proposal = None
+
+    def get_user(self, user_id: str = "usr_901") -> UserProfile:
+        return self._validate_user(user_id)
+
+    def get_match(self) -> MatchInfo:
+        return self._match
+
+    def get_player(self, player_id: str) -> Player | None:
+        return self._players.get(player_id)
+
+    def list_all_players(self) -> list[RosterPlayerView]:
+        return [_to_view(p) for p in self._players.values()]
+
+    def _compute_counts(
+        self, roster_players: list[Player]
+    ) -> tuple[float, float, dict[str, int], dict[str, int]]:
+        total_used = round(sum(p.credits for p in roster_players), 2)
+        remaining = round(CREDIT_CAP - total_used, 2)
+        role_counts = {role.value: 0 for role in ROLE_ORDER}
+        team_counts: dict[str, int] = {"IND": 0, "AUS": 0}
+        for p in roster_players:
+            role_counts[p.role.value] += 1
+            team_counts[p.team] = team_counts.get(p.team, 0) + 1
+        return total_used, remaining, role_counts, team_counts
+
+    def get_roster_state(self, user_id: str = "usr_901") -> RosterState:
+        """Return roster, remaining credits, mode badge, and any flagged players."""
+        self._validate_user(user_id)
+        roster_players = [self._players[pid] for pid in self._saved_roster_ids]
+        total_used, remaining, role_counts, team_counts = self._compute_counts(
+            roster_players
+        )
+        views = [_to_view(p) for p in roster_players]
+        flagged = [v for v in views if v.is_flagged]
+        has_unconfirmed = len(flagged) > 0
+        has_pending = (
+            self._pending_proposal is not None
+            and self._pending_proposal.status == "PENDING"
+        )
+        mode_badge: Literal["Read-Only Q&A Mode", "Human-in-the-Loop Action Mode"] = (
+            "Human-in-the-Loop Action Mode"
+            if (has_unconfirmed or has_pending)
+            else "Read-Only Q&A Mode"
+        )
+        return RosterState(
+            user_id=user_id,
+            players=views,
+            total_credits_used=total_used,
+            remaining_credits=remaining,
+            credit_cap=CREDIT_CAP,
+            role_counts=role_counts,
+            team_counts=team_counts,
+            flagged_players=flagged,
+            mode_badge=mode_badge,
+            has_unconfirmed_player=has_unconfirmed,
+        )
+
+    def get_app_state(self, user_id: str = "usr_901") -> AppStateResponse:
+        """Full read-only snapshot for GET /api/v1/state."""
+        user = self._validate_user(user_id)
+        roster = self.get_roster_state(user_id)
+        return AppStateResponse(
+            project_name=get_settings().project_name,
+            user=user,
+            match=self._match,
+            roster=roster,
+            pending_proposal=self._pending_proposal,
+            available_pool_count=len(self._players),
+        )
+
+    def query_available_players(
+        self,
+        user_id: str = "usr_901",
+        role: PlayerRole | None = None,
+        max_credits: float | None = None,
+        only_confirmed: bool = True,
+        exclude_in_roster: bool = True,
+        team: str | None = None,
+    ) -> list[RosterPlayerView]:
+        """Read-only advisory lookup over the 22-player match pool (zero side effects)."""
+        self._validate_user(user_id)
+        in_roster = set(self._saved_roster_ids)
+        results: list[Player] = []
+        for p in self._players.values():
+            if exclude_in_roster and p.id in in_roster:
+                continue
+            if only_confirmed and p.playing_xi_status != PlayingXIStatus.CONFIRMED:
+                continue
+            if role is not None and p.role != role:
+                continue
+            if max_credits is not None and p.credits > max_credits:
+                continue
+            if team is not None and p.team != team.upper():
+                continue
+            results.append(p)
+
+        results.sort(
+            key=lambda p: (
+                -p.composite_score,
+                -p.venue_avg,
+                p.credits,
+                p.id,
+            )
+        )
+        return [_to_view(p) for p in results]
+
+    def _evaluate_swap_constraints(
+        self,
+        user_id: str,
+        out_player_id: str,
+        in_player_id: str,
+    ) -> tuple[SwapErrorCode | None, str | None, ConstraintCheckSummary | None]:
+        """Deterministically evaluate every fantasy rule for a candidate swap."""
+        try:
+            self._validate_user(user_id)
+        except KeyError:
+            return (
+                SwapErrorCode.USER_NOT_FOUND,
+                f"User '{user_id}' was not found.",
+                None,
+            )
+
+        if out_player_id not in self._saved_roster_ids:
+            return (
+                SwapErrorCode.OUT_PLAYER_NOT_IN_ROSTER,
+                f"Player '{out_player_id}' is not in the saved XI.",
+                None,
+            )
+
+        in_player = self._players.get(in_player_id)
+        if in_player is None:
+            return (
+                SwapErrorCode.IN_PLAYER_NOT_FOUND,
+                f"Replacement player '{in_player_id}' does not exist in the match pool.",
+                None,
+            )
+
+        if in_player_id in self._saved_roster_ids:
+            return (
+                SwapErrorCode.IN_PLAYER_ALREADY_IN_ROSTER,
+                f"{in_player.name} is already in your saved XI.",
+                None,
+            )
+
+        playing_xi_confirmed = (
+            in_player.playing_xi_status == PlayingXIStatus.CONFIRMED
+        )
+
+        # Simulate candidate 11-player squad
+        candidate_roster = [
+            in_player if pid == out_player_id else self._players[pid]
+            for pid in self._saved_roster_ids
+        ]
+        used, left, role_counts, team_counts = self._compute_counts(candidate_roster)
+
+        credit_cap_ok = used <= CREDIT_CAP + 1e-9
+        max_per_team_ok = all(count <= MAX_PER_TEAM for count in team_counts.values())
+        role_balance_ok = (
+            len(candidate_roster) == SQUAD_SIZE
+            and all(
+                ROLE_BOUNDS[role][0] <= role_counts[role.value] <= ROLE_BOUNDS[role][1]
+                for role in ROLE_ORDER
+            )
+        )
+
+        summary = ConstraintCheckSummary(
+            credit_cap_ok=credit_cap_ok,
+            resulting_credits_used=used,
+            resulting_credits_left=left,
+            role_balance_ok=role_balance_ok,
+            resulting_role_counts=role_counts,
+            max_per_team_ok=max_per_team_ok,
+            resulting_team_counts=team_counts,
+            playing_xi_confirmed=playing_xi_confirmed,
+        )
+
+        if not playing_xi_confirmed:
+            return (
+                SwapErrorCode.IN_PLAYER_NOT_CONFIRMED,
+                (
+                    f"{in_player.name} has status '{in_player.playing_xi_status.value}' "
+                    "and cannot be swapped in (must be CONFIRMED in Playing XI)."
+                ),
+                summary,
+            )
+        if not credit_cap_ok:
+            return (
+                SwapErrorCode.CREDIT_CAP_EXCEEDED,
+                (
+                    f"Swapping in {in_player.name} ({in_player.credits:.1f} Cr) "
+                    f"exceeds the {CREDIT_CAP:.1f} Cr cap (total would be {used:.1f} Cr)."
+                ),
+                summary,
+            )
+        if not max_per_team_ok:
+            over_teams = [
+                f"{team}={cnt}"
+                for team, cnt in team_counts.items()
+                if cnt > MAX_PER_TEAM
+            ]
+            return (
+                SwapErrorCode.TEAM_LIMIT_EXCEEDED,
+                (
+                    f"Max {MAX_PER_TEAM} players allowed from one team "
+                    f"(violation: {', '.join(over_teams)})."
+                ),
+                summary,
+            )
+        if not role_balance_ok:
+            return (
+                SwapErrorCode.ROLE_BALANCE_VIOLATION,
+                (
+                    f"Role balance violated (resulting split: {role_counts}; "
+                    "required WK 1-4, BAT 3-6, AR 1-4, BOWL 3-6)."
+                ),
+                summary,
+            )
+
+        return None, None, summary
+
+    def compute_best_replacement(
+        self,
+        user_id: str,
+        out_player_id: str,
+    ) -> tuple[RosterPlayerView | None, list[RosterPlayerView], ConstraintCheckSummary | None]:
+        """Find best CONFIRMED same-role replacement respecting all deterministic constraints.
+
+        Constraints:
+        - Same role as out_player
+        - candidate.credits <= out_player.credits + remaining_credits
+        - Resulting team count <= 7
+        - candidate.playing_xi_status == CONFIRMED
+        - Sorted by (venue_avg + recent_form_avg) descending
+        """
+        roster = self.get_roster_state(user_id)
+        if out_player_id not in self._saved_roster_ids:
+            raise ValueError(f"Player '{out_player_id}' is not in user's saved XI.")
+
+        out_player = self._players[out_player_id]
+        max_affordable = round(out_player.credits + roster.remaining_credits, 2)
+        in_roster = set(self._saved_roster_ids)
+
+        eligible: list[tuple[Player, ConstraintCheckSummary]] = []
+        for candidate in self._players.values():
+            if candidate.id in in_roster:
+                continue
+            if candidate.role != out_player.role:
+                continue
+            if candidate.playing_xi_status != PlayingXIStatus.CONFIRMED:
+                continue
+            if candidate.credits > max_affordable + 1e-9:
+                continue
+            err_code, _, summary = self._evaluate_swap_constraints(
+                user_id, out_player_id, candidate.id
+            )
+            if err_code is None and summary is not None:
+                eligible.append((candidate, summary))
+
+        eligible.sort(
+            key=lambda item: (
+                -item[0].composite_score,
+                -item[0].venue_avg,
+                item[0].credits,
+                item[0].id,
+            )
+        )
+
+        if not eligible:
+            return None, [], None
+
+        best_player, best_summary = eligible[0]
+        alternatives = [_to_view(p) for p, _ in eligible[1:4]]
+        return _to_view(best_player), alternatives, best_summary
+
+    def build_templated_swap_explanation(
+        self,
+        out_player: RosterPlayerView,
+        in_player: RosterPlayerView,
+        constraints: ConstraintCheckSummary,
+    ) -> str:
+        """Deterministic fallback explanation used whenever all LLM providers fail."""
+        credit_delta = round(in_player.credits - out_player.credits, 2)
+        if credit_delta < 0:
+            credit_phrase = f"frees {abs(credit_delta):.1f} Cr"
+        elif credit_delta > 0:
+            credit_phrase = f"uses {credit_delta:.1f} Cr"
+        else:
+            credit_phrase = "keeps credits unchanged"
+
+        return (
+            f"Deterministic Engine Recommendation: Replace {out_player.name} "
+            f"({out_player.team} {out_player.role.value}, {out_player.playing_xi_status.value}, "
+            f"{out_player.credits:.1f} Cr) with {in_player.name} ({in_player.team} {in_player.role.value}, "
+            f"CONFIRMED, {in_player.credits:.1f} Cr). {in_player.name} leads eligible {out_player.role.value} "
+            f"replacements with a {in_player.composite_score:.1f} combined rating "
+            f"(Venue Avg {in_player.venue_avg:.1f} + Recent Form {in_player.recent_form_avg:.1f}). "
+            f"This swap {credit_phrase} ({constraints.resulting_credits_used:.1f}/100.0 Cr used, "
+            f"{constraints.resulting_credits_left:.1f} Cr left), preserves role balance, "
+            f"and keeps team split at {constraints.resulting_team_counts['IND']} IND / "
+            f"{constraints.resulting_team_counts['AUS']} AUS (max 7/team). "
+            "Click Approve Swap to confirm."
+        )
+
+    def stage_swap_proposal(
+        self,
+        user_id: str,
+        out_player_id: str,
+        trigger: Literal["TOSS_WEBHOOK", "USER_CHAT"],
+        explanation: str | None = None,
+        provider_used: str = "deterministic-engine",
+    ) -> SwapProposal | None:
+        """Stage a Pending Swap Proposal without mutating the saved roster."""
+        best, alternatives, constraints = self.compute_best_replacement(
+            user_id, out_player_id
+        )
+        if best is None or constraints is None:
+            return None
+
+        out_view = _to_view(self._players[out_player_id])
+        credit_impact = round(best.credits - out_view.credits, 2)
+        venue_delta = round(best.venue_avg - out_view.venue_avg, 2)
+        form_delta = round(best.recent_form_avg - out_view.recent_form_avg, 2)
+        composite_delta = round(best.composite_score - out_view.composite_score, 2)
+
+        final_explanation = (
+            explanation.strip()
+            if explanation and explanation.strip()
+            else self.build_templated_swap_explanation(out_view, best, constraints)
+        )
+
+        proposal = SwapProposal(
+            proposal_id=f"prop_{uuid.uuid4().hex[:8]}",
+            user_id=user_id,
+            trigger=trigger,
+            status="PENDING",
+            out_player=out_view,
+            in_player=best,
+            credit_impact=credit_impact,
+            remaining_credits_after=constraints.resulting_credits_left,
+            venue_avg_delta=venue_delta,
+            form_avg_delta=form_delta,
+            composite_score_delta=composite_delta,
+            constraints=constraints,
+            explanation=final_explanation,
+            provider_used=provider_used,
+            alternatives=alternatives,
+        )
+        self._pending_proposal = proposal
+        return proposal
+
+    def apply_roster_swap(
+        self,
+        user_id: str,
+        out_player_id: str,
+        in_player_id: str,
+    ) -> SwapResult:
+        """Re-validate ALL constraints deterministically and execute the swap."""
+        err_code, err_msg, summary = self._evaluate_swap_constraints(
+            user_id, out_player_id, in_player_id
+        )
+        if err_code is not None or summary is None:
+            return SwapResult(
+                success=False,
+                error_code=err_code,
+                error_message=err_msg,
+            )
+
+        out_player = self._players[out_player_id]
+        in_player = self._players[in_player_id]
+
+        # Preserve C/VC badges if captain or vice-captain is swapped out
+        if out_player.is_captain:
+            out_player.is_captain = False
+            in_player.is_captain = True
+        if out_player.is_vice_captain:
+            out_player.is_vice_captain = False
+            in_player.is_vice_captain = True
+
+        idx = self._saved_roster_ids.index(out_player_id)
+        self._saved_roster_ids[idx] = in_player_id
+
+        # Clear/mark pending proposal approved if matching
+        if (
+            self._pending_proposal is not None
+            and self._pending_proposal.out_player.id == out_player_id
+            and self._pending_proposal.in_player.id == in_player_id
+        ):
+            self._pending_proposal = None
+
+        credit_delta = round(in_player.credits - out_player.credits, 2)
+        updated_roster = self.get_roster_state(user_id)
+
+        self._append_toss_feed(
+            severity="success",
+            source="HITL Swap Confirmed",
+            message=(
+                f"Roster updated: {out_player.name} OUT → {in_player.name} IN "
+                f"({updated_roster.total_credits_used:.1f}/100.0 Cr used, "
+                f"{updated_roster.remaining_credits:.1f} Cr left)."
+            ),
+        )
+
+        confirmation = (
+            f"Swap confirmed! Replaced {out_player.name} ({out_player.credits:.1f} Cr) "
+            f"with {in_player.name} ({in_player.credits:.1f} Cr). "
+            f"Remaining credits: {updated_roster.remaining_credits:.1f} Cr. "
+            f"Your {self._user.active_contest} entry remains active with no penalty."
+        )
+        return SwapResult(
+            success=True,
+            confirmation_message=confirmation,
+            swapped_out=_to_view(out_player),
+            swapped_in=_to_view(in_player),
+            credit_delta=credit_delta,
+            updated_roster=updated_roster,
+        )
+
+    def apply_toss_status_update(
+        self,
+        player_id: str,
+        new_status: PlayingXIStatus,
+        reason: str | None = None,
+    ) -> tuple[Player, bool]:
+        """Update a player's Playing XI status from a toss webhook.
+
+        Returns (updated_player, affects_saved_roster).
+        """
+        player = self._players.get(player_id)
+        if player is None:
+            raise KeyError(f"Unknown player_id: {player_id}")
+
+        player.playing_xi_status = new_status
+        player.injury_note = reason
+        affects_roster = player_id in self._saved_roster_ids
+
+        if new_status in (PlayingXIStatus.INJURED, PlayingXIStatus.NOT_IN_PLAYING_XI):
+            severity: Literal["info", "warning", "alert", "success"] = (
+                "alert" if affects_roster else "warning"
+            )
+            detail = f" — {reason}" if reason else ""
+            self._match.toss_status = (
+                f"TOSS ALERT: {player.name} ({player.team}) marked {new_status.value}{detail}"
+            )
+            self._append_toss_feed(
+                severity=severity,
+                source="Toss Webhook",
+                message=(
+                    f"{player.name} ({player.team} {player.role.value}) marked "
+                    f"{new_status.value}{detail}."
+                    + (
+                        " Impacted saved XI — Action Mode armed."
+                        if affects_roster
+                        else " Not in saved XI."
+                    )
+                ),
+            )
+        else:
+            self._append_toss_feed(
+                severity="info",
+                source="Toss Webhook",
+                message=f"{player.name} ({player.team}) status updated to {new_status.value}.",
+            )
+
+        return player, affects_roster
+
+    def resolve_target_out_player_id(
+        self,
+        user_id: str = "usr_901",
+        hint: str | None = None,
+    ) -> str | None:
+        """Resolve which player in the saved XI a user swap request targets."""
+        roster = self.get_roster_state(user_id)
+
+        # 1. Exact or substring name/ID match in saved roster
+        if hint:
+            hint_lower = hint.lower()
+            for p in roster.players:
+                if p.id.lower() == hint_lower or p.name.lower() in hint_lower:
+                    return p.id
+                last_name = p.name.split()[-1].lower()
+                if len(last_name) >= 4 and last_name in hint_lower:
+                    return p.id
+
+        # 2. Prefer any flagged (INJURED / NOT IN PLAYING XI / BENCHED) player
+        if roster.flagged_players:
+            if hint:
+                hint_lower = hint.lower()
+                for role_token, role_enum in (
+                    ("wk", PlayerRole.WK),
+                    ("keeper", PlayerRole.WK),
+                    ("bat", PlayerRole.BAT),
+                    ("all-rounder", PlayerRole.AR),
+                    ("allrounder", PlayerRole.AR),
+                    ("bowl", PlayerRole.BOWL),
+                ):
+                    if role_token in hint_lower:
+                        for fp in roster.flagged_players:
+                            if fp.role == role_enum:
+                                return fp.id
+            return roster.flagged_players[0].id
+
+        # 3. Role hint fallback if no player is flagged yet
+        if hint:
+            hint_lower = hint.lower()
+            for role_token, role_enum in (
+                ("wk", PlayerRole.WK),
+                ("wicketkeeper", PlayerRole.WK),
+                ("batter", PlayerRole.BAT),
+                ("batsman", PlayerRole.BAT),
+                ("all-rounder", PlayerRole.AR),
+                ("allrounder", PlayerRole.AR),
+                ("bowler", PlayerRole.BOWL),
+            ):
+                if role_token in hint_lower:
+                    matching = [p for p in roster.players if p.role == role_enum]
+                    if matching:
+                        # Suggest replacing lowest composite-score player of that role
+                        matching.sort(key=lambda p: (p.composite_score, p.id))
+                        return matching[0].id
+
+        return None
+
+    def _append_toss_feed(
+        self,
+        severity: Literal["info", "warning", "alert", "success"],
+        source: str,
+        message: str,
+    ) -> None:
+        now_str = datetime.now(timezone.utc).strftime("%H:%M:%S UTC")
+        item = TossFeedItem(
+            id=f"evt_{uuid.uuid4().hex[:6]}",
+            timestamp=now_str,
+            severity=severity,
+            source=source,
+            message=message,
+        )
+        self._match.toss_feed.insert(0, item)
+
+
+# Module-level singleton used by FastAPI and agent tools
+engine = FantasyEngine()
