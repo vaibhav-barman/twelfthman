@@ -1,4 +1,6 @@
-import { RotateCcw, ShieldCheck, Wallet, Zap } from 'lucide-react'
+import { ArrowLeft, RotateCcw, ShieldCheck, Zap } from 'lucide-react'
+import { money } from '../landing/format'
+import { Mark } from '../landing/Mark'
 import type { UserProfile } from '../types'
 
 interface HeaderProps {
@@ -19,94 +21,83 @@ export function Header({
   onReset,
 }: HeaderProps) {
   return (
-    <header className="sticky top-0 z-30 border-b border-slate-800/90 bg-[#0B1120]/95 backdrop-blur-md">
-      <div className="mx-auto flex max-w-[1640px] flex-wrap items-center justify-between gap-3 px-4 py-3 lg:px-6">
-        {/* Brand mark & title */}
-        <div className="flex items-center gap-3">
-          <div
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-400"
-            aria-hidden="true"
+    <header className="top-0 z-30 lg:sticky border-b border-tm-line bg-white">
+      <div className="mx-auto flex max-w-[1640px] flex-wrap items-center justify-between gap-x-6 gap-y-3 px-5 py-4 sm:px-8">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <a href="/" className="flex items-center gap-2 text-lg font-extrabold tracking-tight">
+            <Mark className="h-7 w-7 text-tm-accent" />
+            Twelfthman
+          </a>
+          <h1 className="border-l border-tm-line pl-4 text-sm font-semibold text-tm-muted">
+            Match-day dashboard
+          </h1>
+          <a
+            href="/"
+            className="flex items-center gap-1 text-sm font-semibold hover:text-tm-accent"
           >
-            <svg
-              viewBox="0 0 28 28"
-              fill="none"
-              className="h-6 w-6"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M8 6v16M14 5v17M20 6v16" />
-              <path d="M6.5 6.5h15" stroke="#F59E0B" strokeWidth="2.2" />
-              <circle cx="21.5" cy="19.5" r="3.2" fill="#10B981" stroke="#0B1120" strokeWidth="1.4" />
-            </svg>
-          </div>
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-base font-bold tracking-tight text-slate-50 sm:text-lg">
-                TWELFTHMAN
-              </h1>
-              <span className="rounded-full border border-slate-700/80 bg-slate-800/70 px-2 py-0.5 text-[11px] font-medium text-slate-300">
-                Demo Only · Not Legal Advice
-              </span>
-            </div>
-            <p className="truncate text-xs text-slate-400">
-              Autonomous Fantasy Match-Day Co-Pilot
-            </p>
-          </div>
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            Home
+          </a>
         </div>
 
-        {/* User profile pill & Match-Day Controls */}
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
           {user && (
-            <div
-              className="flex items-center gap-2 rounded-full border border-slate-800 bg-[#111A2E] px-3.5 py-1.5 text-xs text-slate-200"
+            <dl
+              className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm"
               aria-label="User verification and wallet status"
             >
-              <span className="font-semibold text-slate-100">{user.state_name}</span>
-              <span className="text-slate-600" aria-hidden="true">
-                •
-              </span>
-              <span className="inline-flex items-center gap-1 font-medium text-emerald-400">
-                <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                {user.kyc_verified ? 'KYC Verified' : 'KYC Pending'}
-              </span>
-              <span className="text-slate-600" aria-hidden="true">
-                •
-              </span>
-              <span className="inline-flex items-center gap-1 font-mono font-semibold text-amber-400 tabular-nums">
-                <Wallet className="h-3.5 w-3.5" aria-hidden="true" />
-                ${user.wallet_balance.toFixed(2)} Wallet
-              </span>
-            </div>
+              <div>
+                <dt className="sr-only">State</dt>
+                <dd className="font-semibold">{user.state_name}</dd>
+              </div>
+              <div>
+                <dt className="sr-only">Verification</dt>
+                <dd
+                  className={`flex items-center gap-1 font-semibold ${
+                    user.kyc_verified ? 'text-tm-ok' : 'text-tm-warn'
+                  }`}
+                >
+                  <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+                  {user.kyc_verified ? 'KYC verified' : 'KYC pending'}
+                </dd>
+              </div>
+              <div className="flex items-baseline gap-1.5">
+                <dt className="text-tm-muted">Demo wallet</dt>
+                <dd className="text-base font-bold" aria-live="polite">
+                  {money(user.wallet_balance)}
+                </dd>
+              </div>
+            </dl>
           )}
 
-          <button
-            type="button"
-            onClick={onSimulateToss}
-            disabled={isSimulating || isResetting}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-60 ${
-              hasAlert
-                ? 'border border-amber-500/40 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25'
-                : 'bg-amber-500 text-slate-950 hover:bg-amber-400 active:bg-amber-600'
-            }`}
-          >
-            <Zap className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
-            {isSimulating ? 'Dispatching Webhook…' : 'Simulate Toss Update'}
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onSimulateToss}
+              disabled={isSimulating || isResetting}
+              className={`inline-flex h-11 items-center gap-2 whitespace-nowrap rounded-full border border-tm-accent px-4 sm:px-5 text-sm font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-55 ${
+                hasAlert
+                  ? 'text-tm-accent hover:bg-tm-accent-soft'
+                  : 'bg-tm-accent text-white hover:bg-tm-accent-deep'
+              }`}
+            >
+              <Zap className="h-4 w-4" aria-hidden="true" />
+              {isSimulating ? 'Sending toss update…' : 'Simulate toss update'}
+            </button>
 
-          <button
-            type="button"
-            onClick={onReset}
-            disabled={isResetting || isSimulating}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-[#111A2E] px-3 py-2 text-xs font-medium text-slate-200 transition-colors duration-150 hover:border-slate-600 hover:bg-slate-800 active:bg-slate-900 disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            <RotateCcw
-              className={`h-3.5 w-3.5 ${isResetting ? 'animate-spin' : ''}`}
-              aria-hidden="true"
-            />
-            Reset Demo
-          </button>
+            <button
+              type="button"
+              onClick={onReset}
+              disabled={isResetting || isSimulating}
+              className="inline-flex h-11 items-center gap-2 whitespace-nowrap rounded-full px-3 text-sm font-semibold text-tm-muted sm:px-4 transition-colors hover:bg-tm-mist hover:text-tm-ink disabled:cursor-not-allowed disabled:opacity-55"
+            >
+              <RotateCcw
+                className={`h-4 w-4 ${isResetting ? 'animate-spin' : ''}`}
+                aria-hidden="true"
+              />
+              Reset demo
+            </button>
+          </div>
         </div>
       </div>
     </header>

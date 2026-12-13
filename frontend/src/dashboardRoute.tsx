@@ -1,3 +1,3 @@
-import './index.css'
+import './landing/landing.css'
 
 export { default } from './App'

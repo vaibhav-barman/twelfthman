@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from 'react'
-import { AlertCircle } from 'lucide-react'
 import { api } from './api'
 import { CopilotDrawer } from './components/CopilotDrawer'
 import { Header } from './components/Header'
@@ -60,7 +59,7 @@ export default function App() {
     } catch (err) {
       setErrorBanner(
         err instanceof Error
-          ? `${err.message} — Make sure the FastAPI backend is running on port 8000.`
+          ? `${err.message}. Check that the backend is running, then try again.`
           : 'Failed to load match-day state from backend.'
       )
     } finally {
@@ -216,7 +215,7 @@ export default function App() {
   }
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#0B1120] text-slate-100">
+    <div className="flex min-h-screen flex-col">
       <Header
         user={appState?.user ?? null}
         isSimulating={isSimulating}
@@ -227,26 +226,37 @@ export default function App() {
       />
 
       {errorBanner && (
-        <div
-          role="alert"
-          className="mx-auto mt-3 flex w-full max-w-[1640px] items-center justify-between gap-3 px-4 lg:px-6"
-        >
-          <div className="flex w-full items-center gap-2 rounded-xl border border-red-500/45 bg-red-500/10 px-4 py-2.5 text-xs text-red-200">
-            <AlertCircle className="h-4 w-4 shrink-0 text-red-400" aria-hidden="true" />
-            <span>{errorBanner}</span>
+        <div role="alert" className="mx-auto mt-4 w-full max-w-[1640px] px-5 sm:px-8">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-tm-bad-soft px-5 py-4 text-tm-bad">
+            <p className="font-semibold">{errorBanner}</p>
+            {!appState && (
+              <button
+                type="button"
+                onClick={() => void hydrate()}
+                className="h-10 rounded-full border border-tm-bad px-4 text-sm font-bold"
+              >
+                Try again
+              </button>
+            )}
           </div>
         </div>
       )}
 
-      <main className="mx-auto flex w-full max-w-[1640px] flex-1 flex-col px-4 py-4 lg:px-6">
+      <main className="mx-auto flex w-full max-w-[1640px] flex-1 flex-col px-5 py-5 sm:px-8">
         {isLoading || !appState ? (
-          <div className="grid flex-1 grid-cols-1 gap-4 xl:grid-cols-[310px_minmax(0,1.15fr)_430px]">
-            <div className="h-[680px] animate-pulse rounded-2xl border border-slate-800 bg-[#10182A]" />
-            <div className="h-[680px] animate-pulse rounded-2xl border border-slate-800 bg-[#10182A]" />
-            <div className="h-[680px] animate-pulse rounded-2xl border border-slate-800 bg-[#10182A]" />
-          </div>
+          isLoading && (
+            <div
+              role="status"
+              className="grid flex-1 animate-pulse grid-cols-1 gap-6 xl:grid-cols-[320px_minmax(0,1fr)_420px]"
+            >
+              <span className="sr-only">Loading match day</span>
+              <div className="h-[680px] rounded-3xl bg-tm-mist" />
+              <div className="h-[680px] rounded-3xl bg-tm-mist" />
+              <div className="h-[680px] rounded-3xl bg-tm-mist" />
+            </div>
+          )
         ) : (
-          <div className="grid flex-1 grid-cols-1 items-start gap-4 xl:grid-cols-[310px_minmax(0,1.15fr)_430px]">
+          <div className="grid flex-1 grid-cols-1 items-start gap-6 xl:grid-cols-[320px_minmax(0,1fr)_420px]">
             <MatchTossCenter match={appState.match} user={appState.user} />
             <SavedRosterPanel
               roster={appState.roster}
@@ -276,14 +286,10 @@ export default function App() {
         )}
       </main>
 
-      <footer className="mt-auto border-t border-slate-800/80 bg-[#090E1B] px-4 py-3 text-center text-[11.5px] text-slate-400 lg:px-6">
-        <p className="font-medium text-slate-300">
-          TWELFTHMAN • Event-Driven Pre-Toss Auto-Swap Agent + Compliance-Grounded Hybrid RAG •
-          Modular REST Microservice
-        </p>
-        <p className="mt-0.5 text-[11px] text-slate-500">
+      <footer className="mt-auto border-t border-tm-line px-5 py-8 text-sm text-tm-muted sm:px-8">
+        <p className="mx-auto max-w-[1640px]">
           {appState?.demo_notice ??
-            'Demo only — all match data, rosters, and US/Canada compliance policies are synthetic. Not legal, tax, or financial advice.'}
+            'Demo only. All match data, rosters and policies are synthetic. Not legal, tax or financial advice.'}
         </p>
       </footer>
     </div>

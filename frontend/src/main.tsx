@@ -1,8 +1,7 @@
 import { StrictMode, type ComponentType } from 'react'
 import { createRoot } from 'react-dom/client'
 
-// Each route is loaded on demand so that only its own global stylesheet is applied:
-// the dashboard's dark base styles never reach the landing page, and vice versa.
+// Each route is loaded on demand. Both share the base styles in landing/landing.css.
 const isDashboard = /^\/dashboard\/?$/.test(window.location.pathname)
 
 const loadRoute: () => Promise<{ default: ComponentType }> = isDashboard
@@ -10,7 +9,7 @@ const loadRoute: () => Promise<{ default: ComponentType }> = isDashboard
   : () => import('./landing')
 
 document.title = isDashboard
-  ? 'TWELFTHMAN — Autonomous Fantasy Cricket Match-Day Co-Pilot'
+  ? 'Twelfthman — Match-day dashboard'
   : 'Twelfthman — AI chatbot for fantasy cricket'
 
 void loadRoute().then(({ default: Route }) => {
