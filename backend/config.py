@@ -1,0 +1,118 @@
+"""Application configuration loaded from environment variables and .env files."""
+
+from __future__ import annotations
+
+import os
+from functools import lru_cache
+from pathlib import Path
+
+from dotenv import load_dotenv
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+BACKEND_DIR = Path(__file__).resolve().parent
+PROJECT_ROOT = BACKEND_DIR.parent
+
+# Load root .env first, then backend/.env (without overriding already-set OS env vars)
+load_dotenv(PROJECT_ROOT / ".env", override=False)
+load_dotenv(BACKEND_DIR / ".env", override=False)
+
+
+class Settings(BaseSettings):
+    """Typed runtime settings for TWELFTHMAN."""
+
+    model_config = SettingsConfigDict(
+        env_file=(str(PROJECT_ROOT / ".env"), str(BACKEND_DIR / ".env")),
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    project_name: str = "TWELFTHMAN"
+    default_user_id: str = "usr_901"
+
+    # API Keys (NO OpenAI provider)
+    google_api_key: str | None = Field(default=None, alias="GOOGLE_API_KEY")
+    gemini_api_key: str | None = Field(default=None, alias="GEMINI_API_KEY")
+    groq_api_key: str | None = Field(default=None, alias="GROQ_API_KEY")
+    nvidia_api_key: str | None = Field(default=None, alias="NVIDIA_API_KEY")
+
+    # Ordered LLM model IDs (all swappable via .env with zero code changes)
+    gemini_primary_model: str = Field(
+        default="gemini-4-hydrogen", alias="GEMINI_PRIMARY_MODEL"
+    )
+    gemini_secondary_model: str = Field(
+        default="gemini-3.5-flash-lite", alias="GEMINI_SECONDARY_MODEL"
+    )
+    groq_model: str = Field(default="openai/gpt-oss-120b", alias="GROQ_MODEL")
+    groq_fast_model: str = Field(default="openai/gpt-oss-20b", alias="GROQ_FAST_MODEL")
+    nvidia_model: str = Field(
+        default="nvidia/nemotron-3.5-super-vl-120b-a12b", alias="NVIDIA_MODEL"
+    )
+    nvidia_fast_model: str = Field(
+        default="nvidia/nemotron-3.5-lightning-30b-a3b", alias="NVIDIA_FAST_MODEL"
+    )
+
+    # Provider timeout & retry guardrails
+    llm_timeout_seconds: float = Field(default=15.0, alias="LLM_TIMEOUT_SECONDS")
+    llm_max_retries: int = Field(default=1, alias="LLM_MAX_RETRIES")
+
+    # Local embeddings & CORS
+    embedding_model: str = Field(
+        default="BAAI/bge-small-en-v1.5", alias="EMBEDDING_MODEL"
+    )
+    cors_origins: str = Field(
+        default="http://localhost:5173,http://127.0.0.1:5173", alias="CORS_ORIGINS"
+    )
+
+    @property
+    def resolved_google_api_key(self) -> str | None:
+        """Accept either GOOGLE_API_KEY or GEMINI_API_KEY seamlessly."""
+        key = self.google_api_key or self.gemini_api_key
+        return key.strip() if key and key.strip() else None
+
+    @property
+    def resolved_groq_api_key(self) -> str | None:
+        key = self.groq_api_key
+        return key.strip() if key and key.strip() else None
+
+    @property
+    def resolved_nvidia_api_key(self) -> str | None:
+        key = self.nvidia_api_key
+        return key.strip() if key and key.strip() else None
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+    @property
+    def data_file_path(self) -> Path:
+        return BACKEND_DIR / "mock_data.json"
+
+    @property
+    def policies_dir(self) -> Path:
+        return BACKEND_DIR / "policies"
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    """Return cached settings instance."""
+    # Ensure env files are loaded into process env only when missing
+    for env_path in (PROJECT_ROOT / ".env", BACKEND_DIR / ".env"):
+        if env_path.exists():
+            load_dotenv(env_path, override=False)
+    return Settings()
+
+
+def reload_settings() -> Settings:
+    """Clear settings cache (used in tests when monkeypatching env vars)."""
+    get_settings.cache_clear()
+    return get_settings()
+
+
+def has_any_live_key() -> bool:
+    s = get_settings()
+    return bool(
+        s.resolved_google_api_key
+        or s.resolved_groq_api_key
+        or s.resolved_nvidia_api_key
+    )
