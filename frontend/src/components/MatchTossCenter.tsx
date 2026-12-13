@@ -1,27 +1,11 @@
 import { useEffect, useState } from 'react'
-import {
-  Activity,
-  AlertTriangle,
-  CheckCircle2,
-  Clock,
-  CloudRain,
-  MapPin,
-  Radio,
-  Trophy,
-} from 'lucide-react'
+import { Activity, AlertTriangle, CheckCircle2, CloudRain } from 'lucide-react'
+import { countdown } from '../landing/format'
 import type { MatchInfo, UserProfile } from '../types'
 
 interface MatchTossCenterProps {
   match: MatchInfo
   user: UserProfile
-}
-
-function formatCountdown(totalSeconds: number): string {
-  const clamped = Math.max(0, totalSeconds)
-  const hrs = Math.floor(clamped / 3600)
-  const mins = Math.floor((clamped % 3600) / 60)
-  const secs = clamped % 60
-  return [hrs, mins, secs].map((n) => String(n).padStart(2, '0')).join(':')
 }
 
 export function MatchTossCenter({ match, user }: MatchTossCenterProps) {
@@ -39,161 +23,101 @@ export function MatchTossCenter({ match, user }: MatchTossCenterProps) {
   }, [])
 
   const isTossAlert = match.toss_status.toUpperCase().includes('TOSS ALERT')
+  const pitch = match.pitch_report
 
   return (
-    <section
-      aria-label="Match and Toss Center"
-      className="flex flex-col gap-4 rounded-2xl border border-slate-800/90 bg-[#10182A] p-4"
-    >
-      {/* Panel header */}
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold text-slate-100">Match &amp; Toss Center</h2>
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-medium text-emerald-400">
-          <Radio className="h-3 w-3 animate-pulse" aria-hidden="true" />
-          Live Feed
-        </span>
-      </div>
+    <section aria-label="Match and Toss Center" className="rounded-3xl bg-tm-mist p-5 sm:p-6">
+      <h2 className="text-xl font-extrabold tracking-tight">Today’s match</h2>
 
-      {/* Match Banner + Countdown */}
-      <div className="rounded-xl border border-slate-800 bg-[#0B1120] p-3.5">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <span className="rounded-md border border-sky-500/30 bg-sky-500/15 px-2 py-0.5 font-mono text-xs font-bold text-sky-300">
-              {match.home_team}
-            </span>
-            <span className="text-xs font-medium text-slate-500">vs</span>
-            <span className="rounded-md border border-amber-500/30 bg-amber-500/15 px-2 py-0.5 font-mono text-xs font-bold text-amber-300">
-              {match.away_team}
-            </span>
-          </div>
-          <span className="rounded-md bg-slate-800/90 px-2 py-0.5 font-mono text-[11px] font-medium text-slate-300">
-            {match.format}
-          </span>
-        </div>
+      <p className="mt-4 text-4xl font-extrabold tracking-[-0.03em]">
+        {match.home_team} <span className="text-tm-muted">v</span> {match.away_team}
+      </p>
+      <p className="mt-2 font-semibold">{match.title}</p>
+      <p className="text-sm text-tm-muted">
+        {match.series} · {match.format}
+      </p>
 
-        <p className="mt-2 text-sm font-semibold text-slate-100">{match.title}</p>
-        <p className="text-xs text-slate-400">{match.series}</p>
+      <dl className="mt-5 border-t border-tm-line pt-4">
+        <dt className="text-sm text-tm-muted">Teams lock in</dt>
+        <dd className="mt-0.5 text-3xl font-bold tabular-nums">
+          {secondsLeft > 0 ? countdown(secondsLeft) : 'Locked'}
+        </dd>
+        <dt className="mt-4 text-sm text-tm-muted">Active entry</dt>
+        <dd className="font-semibold">{user.active_contest}</dd>
+      </dl>
 
-        {/* Lock Countdown */}
-        <div className="mt-3 flex items-center justify-between rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-2">
-          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-amber-200">
-            <Clock className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
-            Lineup Lock
-          </span>
-          <span className="font-mono text-sm font-bold text-amber-300 tabular-nums">
-            {formatCountdown(secondsLeft)} to Lock
-          </span>
-        </div>
-
-        {/* Active Contest */}
-        <div className="mt-2.5 flex items-center justify-between text-xs text-slate-400">
-          <span className="inline-flex items-center gap-1.5">
-            <Trophy className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
-            Active Entry
-          </span>
-          <span className="font-medium text-slate-200">{user.active_contest}</span>
-        </div>
-      </div>
-
-      {/* Venue Pitch Report */}
-      <div className="rounded-xl border border-slate-800 bg-[#0B1120] p-3.5">
-        <div className="flex items-start justify-between gap-2">
-          <div>
-            <h3 className="text-xs font-semibold text-slate-200">Venue Pitch Report</h3>
-            <p className="mt-0.5 inline-flex items-center gap-1 text-xs text-slate-400">
-              <MapPin className="h-3 w-3 text-emerald-400" aria-hidden="true" />
-              {match.pitch_report.venue}, {match.pitch_report.city}
-            </p>
-          </div>
-          <div className="text-right">
-            <span className="block font-mono text-sm font-bold text-emerald-400 tabular-nums">
-              {match.pitch_report.avg_first_innings_score}
-            </span>
-            <span className="text-[11px] text-slate-400">Avg 1st Inn</span>
-          </div>
-        </div>
-
-        <p className="mt-2.5 text-xs leading-relaxed text-slate-300">
-          {match.pitch_report.summary}
+      <div className="mt-5 border-t border-tm-line pt-4">
+        <h3 className="text-sm font-bold">Venue pitch report</h3>
+        <p className="text-sm text-tm-muted">
+          {pitch.venue}, {pitch.city}
         </p>
+        <p className="mt-2 flex items-baseline gap-2">
+          <span className="text-2xl font-bold">{pitch.avg_first_innings_score}</span>
+          <span className="text-sm text-tm-muted">average first innings</span>
+        </p>
+        <p className="mt-2 text-sm leading-relaxed">{pitch.summary}</p>
 
-        {/* Pace vs Spin Split */}
-        <div className="mt-3">
-          <div className="mb-1 flex items-center justify-between text-[11px] text-slate-400 tabular-nums">
-            <span>Pace {match.pitch_report.pace_wicket_share_pct}%</span>
-            <span>Spin {match.pitch_report.spin_wicket_share_pct}%</span>
-          </div>
-          <div className="flex h-2 overflow-hidden rounded-full bg-slate-800">
-            <div
-              className="bg-emerald-500 transition-all duration-300"
-              style={{ width: `${match.pitch_report.pace_wicket_share_pct}%` }}
-            />
-            <div
-              className="bg-amber-500 transition-all duration-300"
-              style={{ width: `${match.pitch_report.spin_wicket_share_pct}%` }}
-            />
-          </div>
+        <div className="mt-3 flex justify-between text-xs font-semibold">
+          <span>Pace {pitch.pace_wicket_share_pct}%</span>
+          <span className="text-tm-muted">Spin {pitch.spin_wicket_share_pct}%</span>
+        </div>
+        <div aria-hidden="true" className="mt-1 h-1.5 overflow-hidden rounded-full bg-tm-line">
+          <div
+            className="h-full rounded-full bg-tm-ink"
+            style={{ width: `${pitch.pace_wicket_share_pct}%` }}
+          />
         </div>
 
-        <div className="mt-3 flex items-start gap-1.5 rounded-lg border border-slate-800 bg-slate-900/70 px-2.5 py-2 text-[11px] text-slate-300">
-          <CloudRain className="mt-0.5 h-3.5 w-3.5 shrink-0 text-sky-400" aria-hidden="true" />
-          <span>{match.pitch_report.dew_factor}</span>
-        </div>
+        <p className="mt-3 flex items-start gap-2 text-sm text-tm-muted">
+          <CloudRain className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          {pitch.dew_factor}
+        </p>
       </div>
 
-      {/* Live Toss Status Feed */}
-      <div className="flex flex-1 flex-col rounded-xl border border-slate-800 bg-[#0B1120] p-3.5">
-        <div className="flex items-center justify-between gap-2">
-          <h3 className="text-xs font-semibold text-slate-200">Live Toss Status Feed</h3>
-          <span className="font-mono text-[11px] text-slate-400 tabular-nums">
+      <div className="mt-5 border-t border-tm-line pt-4">
+        <div className="flex items-baseline justify-between gap-2">
+          <h3 className="text-sm font-bold">Toss status</h3>
+          <span className="text-xs text-tm-muted">
             {match.toss_feed.length} events
           </span>
         </div>
 
-        <div
-          className={`mt-2.5 rounded-lg border px-2.5 py-2 text-xs font-medium ${
-            isTossAlert
-              ? 'border-red-500/45 bg-red-500/10 text-red-200'
-              : 'border-slate-800 bg-slate-900/70 text-slate-300'
+        <p
+          className={`mt-2 rounded-xl px-3.5 py-2.5 text-sm font-semibold ${
+            isTossAlert ? 'bg-tm-bad-soft text-tm-bad' : 'bg-white'
           }`}
           role="status"
           aria-live="polite"
         >
           {match.toss_status}
-        </div>
+        </p>
 
-        <ol className="mt-3 flex max-h-[300px] flex-col gap-2 overflow-y-auto pr-1">
+        <ol className="scroll-thin mt-2 max-h-80 divide-y divide-tm-line overflow-y-auto">
           {match.toss_feed.map((item) => {
-            const tone =
-              item.severity === 'alert'
-                ? 'border-red-500/35 bg-red-500/10 text-red-100'
+            const Icon =
+              item.severity === 'alert' || item.severity === 'warning'
+                ? AlertTriangle
                 : item.severity === 'success'
-                  ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-100'
-                  : item.severity === 'warning'
-                    ? 'border-amber-500/30 bg-amber-500/10 text-amber-100'
-                    : 'border-slate-800/90 bg-[#10182A] text-slate-300'
+                  ? CheckCircle2
+                  : Activity
+            const tone = {
+              alert: 'text-tm-bad',
+              warning: 'text-tm-warn',
+              success: 'text-tm-ok',
+              info: 'text-tm-muted',
+            }[item.severity]
 
             return (
-              <li
-                key={item.id}
-                className={`rounded-lg border px-2.5 py-2 text-xs leading-snug ${tone}`}
-              >
-                <div className="mb-1 flex items-center justify-between gap-2 text-[11px]">
-                  <span className="inline-flex items-center gap-1 font-semibold">
-                    {item.severity === 'alert' ? (
-                      <AlertTriangle className="h-3 w-3 text-red-400" aria-hidden="true" />
-                    ) : item.severity === 'success' ? (
-                      <CheckCircle2 className="h-3 w-3 text-emerald-400" aria-hidden="true" />
-                    ) : (
-                      <Activity className="h-3 w-3 text-slate-400" aria-hidden="true" />
-                    )}
+              <li key={item.id} className="py-3 text-sm leading-snug">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="flex items-center gap-1.5 font-bold">
+                    <Icon className={`h-3.5 w-3.5 ${tone}`} aria-hidden="true" />
+                    <span className="sr-only">{item.severity}: </span>
                     {item.source}
                   </span>
-                  <span className="font-mono text-[10px] opacity-75 tabular-nums">
-                    {item.timestamp}
-                  </span>
+                  <span className="text-tm-muted">{item.timestamp}</span>
                 </div>
-                <p className="text-[11.5px] opacity-95">{item.message}</p>
+                <p className="mt-1">{item.message}</p>
               </li>
             )
           })}

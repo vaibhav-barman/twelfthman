@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Bot, Cpu, Lock, Send, ShieldAlert } from 'lucide-react'
+import { ArrowUp, Lock, ShieldAlert } from 'lucide-react'
 import type {
   BookingProposal,
   ChatMessage,
@@ -7,7 +7,8 @@ import type {
   ModeBadge,
   SwapProposal,
 } from '../types'
-import { BookingProposalCard } from './BookingProposalCard'
+import { BookingConfirmCard } from '../landing/BookingConfirmCard'
+import { RichText } from '../landing/RichText'
 import { GroundingTrace } from './GroundingTrace'
 import { SwapProposalCard } from './SwapProposalCard'
 
@@ -31,23 +32,6 @@ interface CopilotDrawerProps {
   onApproveSwap: () => void
   onConfirmBooking: () => void
   onCancelBooking: () => void
-}
-
-function renderGroundedText(text: string) {
-  const parts = text.split(/(\[Source:[^\]]+\])/g)
-  return parts.map((part, idx) => {
-    if (part.startsWith('[Source:') && part.endsWith(']')) {
-      return (
-        <span
-          key={idx}
-          className="mx-0.5 inline-block rounded border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[10.5px] font-medium text-emerald-300"
-        >
-          {part}
-        </span>
-      )
-    }
-    return <span key={idx}>{part}</span>
-  })
 }
 
 export function CopilotDrawer({
@@ -96,21 +80,14 @@ export function CopilotDrawer({
   return (
     <aside
       aria-label="AI Co-Pilot Drawer"
-      className="flex h-full min-h-[680px] flex-col gap-3 rounded-2xl border border-slate-800/90 bg-[#10182A] p-4"
+      className="flex h-full min-h-[680px] flex-col gap-3 rounded-3xl border border-tm-line bg-white p-4 text-sm"
     >
-      {/* Top Mode Badge + Provider Chip */}
-      <div className="flex flex-col gap-2 border-b border-slate-800/80 pb-3">
+      <div className="border-b border-tm-line pb-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Bot className="h-4 w-4 text-emerald-400" aria-hidden="true" />
-            <h2 className="text-sm font-semibold text-slate-100">AI Co-Pilot</h2>
-          </div>
-
+          <h2 className="text-xl font-extrabold tracking-tight">AI co-pilot</h2>
           <span
-            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${
-              isActionMode
-                ? 'border-amber-500/45 bg-amber-500/15 text-amber-300'
-                : 'border-emerald-500/35 bg-emerald-500/15 text-emerald-300'
+            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-bold ${
+              isActionMode ? 'bg-tm-warn-soft text-tm-warn' : 'bg-tm-accent-soft text-tm-accent-deep'
             }`}
           >
             {isActionMode ? (
@@ -122,27 +99,22 @@ export function CopilotDrawer({
           </span>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+        <p className="mt-1 flex flex-wrap items-center justify-between gap-2 text-xs text-tm-muted">
           <span
-            className="inline-flex items-center gap-1.5 rounded-md border border-slate-800 bg-[#0B1120] px-2 py-1 font-mono text-[10.5px] text-slate-300"
             title={
               llmHealth
                 ? `Ordered LLM chain: ${llmHealth.primary_order.join(' → ')}`
                 : 'Multi-provider LLM fallback chain'
             }
           >
-            <Cpu className="h-3 w-3 text-emerald-400" aria-hidden="true" />
             {latestProvider}
           </span>
           {llmHealth && (
-            <span className="font-mono text-[10.5px] text-slate-400 tabular-nums">
-              {llmHealth.active_count}/4 providers live
-            </span>
+            <span className="tabular-nums">{llmHealth.active_count}/4 providers live</span>
           )}
-        </div>
+        </p>
       </div>
 
-      {/* Pending One-Tap Swap Proposal Card */}
       {pendingProposal && (
         <SwapProposalCard
           proposal={pendingProposal}
@@ -151,101 +123,73 @@ export function CopilotDrawer({
         />
       )}
 
-      {/* 4 Clickable Demo Chips */}
       <div>
-        <p className="mb-1.5 text-[11px] font-medium text-slate-400">
-          Quick Match-Day Prompts
-        </p>
-        <div className="grid grid-cols-1 gap-1.5">
-          {DEMO_CHIPS.map((chip, index) => (
-            <button
-              key={chip}
-              type="button"
-              disabled={isSending}
-              onClick={() => onSendMessage(chip)}
-              className={`rounded-lg border px-2.5 py-2 text-left text-[11.5px] leading-snug transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50 ${
-                index === 3
-                  ? 'border-amber-500/30 bg-amber-500/10 text-amber-200 hover:border-amber-400/50 hover:bg-amber-500/15'
-                  : 'border-slate-800 bg-[#0B1120] text-slate-200 hover:border-emerald-500/40 hover:bg-slate-900'
-              }`}
-            >
-              {chip}
-            </button>
+        <p className="mb-1.5 text-xs font-bold">Try one of these</p>
+        <ul className="space-y-1.5">
+          {DEMO_CHIPS.map((chip) => (
+            <li key={chip}>
+              <button
+                type="button"
+                disabled={isSending}
+                onClick={() => onSendMessage(chip)}
+                className="w-full rounded-xl border border-tm-line px-3.5 py-2 text-left text-[13px] font-medium leading-snug transition-colors hover:border-tm-accent hover:bg-tm-accent-soft disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {chip}
+              </button>
+            </li>
           ))}
-        </div>
+        </ul>
       </div>
 
-      {/* Chat Stream */}
-      <div className="flex flex-1 flex-col gap-2.5 overflow-y-auto rounded-xl border border-slate-800/90 bg-[#0B1120] p-3">
+      <div
+        role="log"
+        aria-label="Conversation"
+        className="scroll-thin flex flex-1 flex-col gap-3 overflow-y-auto border-t border-tm-line pt-3 leading-relaxed"
+      >
         {messages.map((msg) => (
           <div
             key={msg.id}
-            className={`flex flex-col ${
-              msg.role === 'user' ? 'items-end' : 'items-start'
-            }`}
+            className={`flex flex-col ${msg.role === 'user' ? 'items-end' : 'items-start'}`}
           >
             <div
-              className={`max-w-[95%] rounded-xl px-3 py-2.5 text-xs leading-relaxed ${
+              className={
                 msg.role === 'user'
-                  ? 'bg-emerald-500/15 text-emerald-50 border border-emerald-500/30'
+                  ? 'max-w-[85%] break-words rounded-2xl rounded-br-md bg-tm-accent px-3.5 py-2 text-white'
                   : msg.isError
-                    ? 'w-full border border-red-500/45 bg-red-500/10 text-red-200'
+                    ? 'w-full rounded-xl bg-tm-bad-soft px-3.5 py-2.5 text-tm-bad'
                     : msg.role === 'system'
-                      ? 'w-full border border-emerald-500/35 bg-emerald-950/35 text-emerald-100'
-                      : 'w-full border border-slate-800 bg-[#10182A] text-slate-200'
-              }`}
+                      ? 'w-full rounded-xl bg-tm-mist px-3.5 py-2.5 font-medium'
+                      : 'w-full'
+              }
             >
-              {msg.role === 'assistant' && msg.rag_trace && (
-                <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1.5 border-b border-slate-800/70 pb-1.5 text-[10px]">
-                  <span
-                    className={`rounded px-1.5 py-0.5 font-mono font-semibold ${
-                      msg.mode === 'ACTION_PROPOSAL'
-                        ? 'bg-amber-500/15 text-amber-300'
-                        : 'bg-emerald-500/15 text-emerald-300'
-                    }`}
-                  >
-                    {msg.mode === 'ACTION_PROPOSAL' ? 'ACTION PROPOSAL' : 'READ-ONLY Q&A'}
-                  </span>
-                  <span className="font-mono text-slate-400">
-                    {msg.rag_trace.provider_used}
-                    {msg.rag_trace.model_used && msg.rag_trace.model_used !== 'none'
-                      ? ` · ${msg.rag_trace.model_used}`
-                      : ''}
-                  </span>
-                </div>
+              {msg.role === 'assistant' ? (
+                <RichText text={msg.text} />
+              ) : (
+                <div className="whitespace-pre-wrap break-words">{msg.text}</div>
               )}
-
-              <div className="whitespace-pre-wrap break-words">
-                {msg.role === 'assistant' ? renderGroundedText(msg.text) : msg.text}
-              </div>
 
               {msg.role === 'assistant' && msg.rag_trace && (
                 <GroundingTrace trace={msg.rag_trace} />
               )}
             </div>
-            <span className="mt-1 px-1 font-mono text-[10px] text-slate-500 tabular-nums">
-              {msg.timestamp}
-            </span>
+            <span className="mt-1 text-[11px] text-tm-muted">{msg.timestamp}</span>
           </div>
         ))}
 
         {isSending && (
-          <div className="w-full rounded-xl border border-slate-800 bg-[#10182A] p-3">
-            <div className="flex items-center gap-2 text-xs text-slate-300">
-              <span className="h-2 w-2 animate-ping rounded-full bg-emerald-400" />
-              Routing intent &amp; verifying policy grounding…
-            </div>
-            <div className="mt-2 space-y-1.5">
-              <div className="h-2.5 w-4/5 animate-pulse rounded bg-slate-800" />
-              <div className="h-2.5 w-3/5 animate-pulse rounded bg-slate-800" />
-            </div>
-          </div>
+          <p className="flex items-center gap-2 text-tm-muted" role="status">
+            <span className="h-2 w-2 animate-pulse rounded-full bg-tm-accent" />
+            Working on it…
+          </p>
         )}
 
         {pendingBooking && !isSending && (
-          <BookingProposalCard
+          <BookingConfirmCard
+            key={pendingBooking.proposal_id}
             proposal={pendingBooking}
+            status="pending"
             busy={bookingBusy}
+            error={null}
             onConfirm={onConfirmBooking}
             onCancel={onCancelBooking}
           />
@@ -254,7 +198,6 @@ export function CopilotDrawer({
         <div ref={bottomRef} />
       </div>
 
-      {/* Message Input */}
       <form onSubmit={handleSubmit} className="flex items-center gap-2">
         <label htmlFor="copilot-input" className="sr-only">
           Ask about rules, state eligibility, scoring, or request a swap
@@ -265,16 +208,17 @@ export function CopilotDrawer({
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           disabled={isSending}
-          placeholder="Ask scoring/compliance rules or request a swap…"
-          className="flex-1 rounded-xl border border-slate-700/90 bg-[#0B1120] px-3.5 py-2.5 text-xs text-slate-100 placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none disabled:opacity-60"
+          autoComplete="off"
+          placeholder="Ask a rule or request a swap"
+          className="h-11 min-w-0 flex-1 rounded-full border border-tm-line bg-tm-mist px-4 text-sm placeholder:text-tm-muted focus:border-tm-accent focus:bg-white disabled:opacity-60"
         />
         <button
           type="submit"
           disabled={isSending || !draft.trim()}
           aria-label="Send message"
-          className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500 text-slate-950 transition-colors duration-150 hover:bg-emerald-400 active:bg-emerald-600 disabled:cursor-not-allowed disabled:opacity-50"
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-tm-accent text-white transition-colors hover:bg-tm-accent-deep disabled:cursor-not-allowed disabled:opacity-40"
         >
-          <Send className="h-4 w-4" aria-hidden="true" />
+          <ArrowUp className="h-5 w-5" aria-hidden="true" />
         </button>
       </form>
     </aside>

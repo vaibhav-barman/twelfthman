@@ -4,15 +4,7 @@ export default {
   theme: {
     extend: {
       colors: {
-        pitch: {
-          950: '#0B1120',
-          900: '#10182A',
-          850: '#141E33',
-          800: '#1A2640',
-        },
-        emeraldBrand: '#10B981',
-        goldBrand: '#F59E0B',
-        // Landing page palette ("/"): white ground, navy ink, one cobalt accent.
+        // Shared palette for "/" and "/dashboard": white ground, navy ink, one cobalt accent.
         tm: {
           ink: '#0E1530',
           muted: '#4B5372',
@@ -30,8 +22,6 @@ export default {
       },
       fontFamily: {
         landing: ['Schibsted Grotesk', 'ui-sans-serif', 'system-ui', 'sans-serif'],
-        sans: ['Inter', 'ui-sans-serif', 'system-ui', '-apple-system', 'sans-serif'],
-        mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'monospace'],
       },
     },
   },
