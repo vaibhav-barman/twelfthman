@@ -80,3 +80,25 @@ Notes:
 - The repeat pass asks every QA question a second time with no state change in between. Every repeat was served from the semantic cache (100%), with zero new LLM calls; the remaining 2.2 s p50 is question embedding plus the router call that runs before the cache lookup (the cache sits after the router so an action request can never get a cached answer).
 - Cost uses the per-model estimates in `backend/pricing.json` (marked as estimates), so treat dollar figures as order-of-magnitude.
 - 19 null verdicts (13 context precision, 4 faithfulness, 2 answer relevance): the judge ran out of Groq's 100 requests/day partway through and NIM timed out on some calls. Null verdicts are excluded from the means, not counted as zero.
+
+## WS4: Compliance by design (operator adapter, approval tokens, compliance gates)
+
+Offline run (`python -m evals.run --mode offline`, no keys). The action set gained 5 compliance cases (WA paid entry refused, WA free entry allowed, MA underage refused, TX allowed, ON allowed), so the run has 65 cases instead of 60.
+
+| metric | WS3 offline (60 cases) | WS4 offline (65 cases) | delta |
+|---|---:|---:|---:|
+| retrieval precision@3 | 36.7% | 36.7% | ±0.0 pp |
+| retrieval recall@3 | 93.3% | 93.3% | ±0.0 pp |
+| routing accuracy | 88.3% | 89.2% | +0.9 pp |
+| tool-call correctness | 93.8% | 95.2% | +1.4 pp |
+| **HITL rate** | **100.0%** | **100.0%** | ±0.0 pp |
+| evidence on every proposal | 100.0% | 100.0% | ±0.0 pp |
+| latency p50 / p95 | 12 / 21 ms | 12 / 23 ms | |
+
+File: `evals/results/20261214T204627Z-offline.json`.
+
+Notes:
+
+- All five compliance cases pass: paid entries are refused by region and age, free entries are not.
+- Every write now goes through the `OperatorAdapter` and needs a single-use approval token that only the API layer mints. A source-scan test enforces that.
+- No live run for WS4. WS4 changes no LLM prompt or routing path, and the provider quotas (Groq 100 requests/day) are kept for the WS3 and final WS6 live runs.
