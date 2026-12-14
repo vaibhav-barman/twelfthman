@@ -14,6 +14,7 @@ from langchain_core.runnables import RunnableLambda
 from pydantic import BaseModel
 
 from backend import telemetry
+from backend.config import Settings
 from backend.llm_factory import LLMFactory, ProviderSpec
 from backend.models import LLMCallRecord, RequestTelemetry
 from backend.telemetry import (
@@ -161,7 +162,9 @@ def test_models_without_include_raw_fall_back_to_zero_tokens():
 
 def test_failed_hop_recorded_and_failover_hops():
     factory = LLMFactory(
-        custom_providers=[_spec("a", "m-a", _Fake(fail=True)), _spec("b", "m-b", _Fake())]
+        settings=Settings(_env_file=None, LLM_RETRY_ATTEMPTS=1),  # one record per hop
+        custom_providers=[_spec("a", "m-a", _Fake(fail=True)), _spec("b", "m-b", _Fake())],
+        sleep_fn=lambda _s: None,
     )
     with request_scope("/t") as col:
         factory.invoke_text(["hi"])

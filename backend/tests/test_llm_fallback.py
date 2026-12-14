@@ -68,6 +68,7 @@ def test_primary_429_falls_back_to_secondary_provider() -> None:
     groq = _FakeChatModel(text_fn=lambda _: AIMessage(content="Should not be reached"))
 
     factory = LLMFactory(
+        sleep_fn=lambda _s: None,
         custom_providers=[
             _make_spec("gemini_primary", "gemini-4-hydrogen", primary),
             _make_spec("gemini_secondary", "gemini-3.5-flash-lite", secondary),
@@ -99,6 +100,7 @@ def test_empty_and_blocked_responses_trigger_failover_to_groq_and_nvidia() -> No
     )
 
     factory = LLMFactory(
+        sleep_fn=lambda _s: None,
         custom_providers=[
             _make_spec("gemini_primary", "gemini-4-hydrogen", empty_model),
             _make_spec("gemini_secondary", "gemini-3.5-flash-lite", blocked_model),
@@ -130,6 +132,7 @@ def test_structured_output_bound_per_model_before_fallbacks() -> None:
     )
 
     factory = LLMFactory(
+        sleep_fn=lambda _s: None,
         custom_providers=[
             _make_spec("gemini_primary", "gemini-4-hydrogen", bad_primary),
             _make_spec("groq", "openai/gpt-oss-120b", good_groq),
@@ -150,6 +153,7 @@ def test_all_providers_failing_raises_typed_error_with_trace() -> None:
     f2 = _FakeChatModel(text_fn=lambda _: (_ for _ in ()).throw(RuntimeError("500")))
 
     factory = LLMFactory(
+        sleep_fn=lambda _s: None,
         custom_providers=[
             _make_spec("gemini_primary", "gemini-4-hydrogen", f1),
             _make_spec("groq", "openai/gpt-oss-120b", f2),
@@ -189,6 +193,7 @@ def test_fast_tier_orders_flash_lite_and_fast_models_first() -> None:
     p3 = _FakeChatModel(text_fn=lambda _: AIMessage(content="from groq fast"))
 
     factory = LLMFactory(
+        sleep_fn=lambda _s: None,
         custom_providers=[
             _make_spec("gemini_primary", "gemini-4-hydrogen", p1),
             _make_spec("gemini_secondary", "gemini-3.5-flash-lite", p2),
@@ -213,6 +218,7 @@ def test_hung_provider_fails_over_within_timeout() -> None:
 
     # Factory clamps timeout to >= 1.0s, so the wait limit is about 2.5s.
     factory = LLMFactory(
+        sleep_fn=lambda _s: None,
         settings=Settings(LLM_TIMEOUT_SECONDS=1.0),
         custom_providers=[
             _make_spec("gemini_primary", "gemini-4-hydrogen", primary),
