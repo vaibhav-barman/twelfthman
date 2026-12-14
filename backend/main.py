@@ -5,6 +5,7 @@ Exposes:
   - GET  /api/v1/contests       : Contest catalogue, user entries, and wallet balance
   - POST /api/v1/confirm-booking: Human-in-the-Loop confirmation; the only way to enter a contest
   - POST /api/v1/cancel-booking : Discard the pending booking
+  - GET  /api/v1/compliance/config : Region/age rules and responsible-gaming info
   - POST /api/v1/webhooks/toss  : Real toss webhook entry point (triggers Path B)
   - POST /api/v1/simulate-toss  : Simulates star batter injury via the same webhook handler
   - POST /api/v1/approve-swap   : Human-in-the-Loop confirmation executing apply_roster_swap
@@ -29,6 +30,7 @@ from pydantic import BaseModel
 
 from backend.agent_graph import TwelfthmanAgentGraph, get_agent_graph
 from backend.approvals import ApprovalError, mint_approval
+from backend.compliance import compliance_config_response
 from backend.config import PROJECT_ROOT, get_settings
 from backend.fantasy_engine import FantasyEngine, engine as default_engine
 from backend.llm_factory import LLMFactory, get_llm_factory
@@ -40,6 +42,7 @@ from backend.models import (
     BookingErrorCode,
     BookingResult,
     CancelBookingRequest,
+    ComplianceConfigResponse,
     ChatRequest,
     ChatResponse,
     ConfirmBookingRequest,
@@ -332,6 +335,10 @@ def create_app(
                 detail={"error_code": "APPROVAL_REJECTED", "message": str(exc)},
             ) from exc
         return _booking_response(payload.user_id, result)
+
+    @api.get("/compliance/config", response_model=ComplianceConfigResponse)
+    def compliance_config() -> ComplianceConfigResponse:
+        return compliance_config_response()
 
     @api.post("/cancel-booking", response_model=BookingActionResponse)
     def cancel_booking(
