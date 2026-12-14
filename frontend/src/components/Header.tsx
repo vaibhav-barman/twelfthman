@@ -33,7 +33,7 @@ export function Header({
           </h1>
           <a
             href="/"
-            className="flex items-center gap-1 text-sm font-semibold hover:text-tm-accent"
+            className="flex min-h-11 items-center gap-1 text-sm font-semibold hover:text-tm-accent"
           >
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
             Home
@@ -70,7 +70,7 @@ export function Header({
             </dl>
           )}
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={onSimulateToss}
