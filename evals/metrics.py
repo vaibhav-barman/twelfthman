@@ -100,6 +100,13 @@ def summarize(case_results: list[CaseResult]) -> RunSummary:
         for v in c.verdicts:
             by_metric[v.metric].append(v.score)
     lat = [c.latency_ms for c in case_results]
+    total_cost = sum(c.cost_usd for c in case_results)
+    repeats = [c for c in case_results if c.suite == "qa" and c.repeat_cache_hit is not None]
+    repeat_hits = [c.repeat_cache_hit for c in repeats]
+    complexity_mix: dict[str, int] = defaultdict(int)
+    for c in case_results:
+        if c.complexity:
+            complexity_mix[c.complexity] += 1
     return RunSummary(
         n_cases=n,
         precision_at_3=macro_mean([c.precision_at_3 for c in case_results]),
@@ -113,4 +120,16 @@ def summarize(case_results: list[CaseResult]) -> RunSummary:
         context_recall_llm=macro_mean(by_metric["context_recall_llm"]),
         latency_p50_ms=percentile(lat, 50),
         latency_p95_ms=percentile(lat, 95),
+        avg_cost_per_case_usd=(total_cost / n) if n else None,
+        total_cost_usd=total_cost if n else None,
+        total_input_tokens=sum(c.input_tokens for c in case_results) if n else None,
+        total_output_tokens=sum(c.output_tokens for c in case_results) if n else None,
+        avg_llm_calls_per_case=(sum(c.llm_calls for c in case_results) / n) if n else None,
+        repeat_cache_hit_rate=(
+            sum(1 for h in repeat_hits if h) / len(repeat_hits) if repeat_hits else None
+        ),
+        repeat_latency_p50_ms=percentile(
+            [c.repeat_latency_ms for c in repeats if c.repeat_latency_ms is not None], 50
+        ),
+        complexity_mix=dict(complexity_mix),
     )
