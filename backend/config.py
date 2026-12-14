@@ -83,6 +83,25 @@ class Settings(BaseSettings):
     )
     metrics_window: int = Field(default=500, ge=1, alias="METRICS_WINDOW")
 
+    # Agent depth (see docs/specs/agent-depth.md)
+    llm_retry_attempts: int = Field(default=2, ge=1, alias="LLM_RETRY_ATTEMPTS")
+    llm_backoff_base_seconds: float = Field(
+        default=0.5, ge=0.0, alias="LLM_BACKOFF_BASE_SECONDS"
+    )
+    llm_backoff_max_seconds: float = Field(
+        default=4.0, ge=0.0, alias="LLM_BACKOFF_MAX_SECONDS"
+    )
+    breaker_failure_threshold: int = Field(
+        default=3, ge=1, alias="BREAKER_FAILURE_THRESHOLD"
+    )
+    breaker_cooldown_seconds: float = Field(
+        default=30.0, ge=0.0, alias="BREAKER_COOLDOWN_SECONDS"
+    )
+    memory_max_turns: int = Field(default=6, ge=1, alias="MEMORY_MAX_TURNS")
+    long_term_memory_enabled: bool = Field(
+        default=False, alias="LONG_TERM_MEMORY_ENABLED"
+    )
+
     @property
     def resolved_google_api_key(self) -> str | None:
         """Accept either GOOGLE_API_KEY or GEMINI_API_KEY seamlessly."""

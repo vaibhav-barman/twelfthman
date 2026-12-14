@@ -12,6 +12,7 @@ export type IntentSubtype =
   | 'PLAYER_ADVISORY'
   | 'ROSTER_SWAP'
   | 'CONTEST_BOOKING'
+  | 'CAPTAIN_PICK'
 export type ModeBadge = 'Read-Only Q&A Mode' | 'Human-in-the-Loop Action Mode'
 
 export interface Player {
@@ -99,6 +100,64 @@ export interface ConstraintCheckSummary {
   playing_xi_confirmed: boolean
 }
 
+export interface EvidenceItem {
+  kind: 'policy' | 'stats'
+  chunk_id?: string | null
+  section_title: string
+  excerpt?: string
+  source_file?: string | null
+}
+
+export interface SwapRationale {
+  summary: string
+  key_factors?: string[]
+  cited_chunk_ids?: string[]
+}
+
+export interface CaptainCandidate {
+  player_id: string
+  name: string
+  team: string
+  role: PlayerRole
+  score: number
+  reason?: string
+}
+
+export interface CaptainPick {
+  captain_id: string
+  vice_captain_id: string
+  rationale?: string
+}
+
+export interface CaptainPickResult {
+  captain: CaptainCandidate
+  vice_captain: CaptainCandidate
+  candidates: CaptainCandidate[]
+  rationale: string
+  provider_used?: string
+}
+
+export type StreamStep =
+  | 'ROUTING'
+  | 'CACHE_LOOKUP'
+  | 'RETRIEVING'
+  | 'RERANKING'
+  | 'GENERATING'
+  | 'RANKING_PLAYERS'
+  | 'STAGING_PROPOSAL'
+  | 'PICKING_CAPTAIN'
+
+export interface StreamStepEvent {
+  step: StreamStep
+  label: string
+}
+
+export interface StreamErrorEvent {
+  message: string
+}
+
+export type BreakerState = 'CLOSED' | 'OPEN' | 'HALF_OPEN'
+
 export interface SwapProposal {
   proposal_id: string
   user_id: string
@@ -115,6 +174,8 @@ export interface SwapProposal {
   explanation: string
   provider_used: string
   alternatives: Player[]
+  evidence?: EvidenceItem[]
+  key_factors?: string[]
 }
 
 export type ContestType = 'HEAD_TO_HEAD' | 'MEGA' | 'SMALL_LEAGUE' | 'FREE'
@@ -265,6 +326,7 @@ export interface ChatResponse {
   mode_badge: ModeBadge
   proposal: SwapProposal | null
   booking_proposal: BookingProposal | null
+  captain_pick?: CaptainPickResult | null
   rag_trace: RagTrace
   roster_mutated: boolean
 }
@@ -297,6 +359,8 @@ export interface ProviderHealthItem {
   active: boolean
   env_var: string
   supported_models: string[]
+  breaker_state?: BreakerState
+  consecutive_failures?: number
 }
 
 export interface LlmHealthResponse {
