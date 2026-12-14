@@ -1,0 +1,181 @@
+{
+  "_note": "Synthetic demo values derived from backend/policies; not legal advice. Policies are the source of truth.",
+  "mode": "denylist",
+  "default_min_age": 18,
+  "regions": {
+    "TX": {
+      "name": "Texas",
+      "min_age": 18,
+      "paid_contests_allowed": true,
+      "notes": "Tier 2 KYC required for withdrawals."
+    },
+    "CA": {
+      "name": "California",
+      "min_age": 18,
+      "paid_contests_allowed": true,
+      "notes": ""
+    },
+    "NY": {
+      "name": "New York",
+      "min_age": 18,
+      "paid_contests_allowed": true,
+      "notes": ""
+    },
+    "FL": {
+      "name": "Florida",
+      "min_age": 18,
+      "paid_contests_allowed": true,
+      "notes": ""
+    },
+    "IL": {
+      "name": "Illinois",
+      "min_age": 18,
+      "paid_contests_allowed": true,
+      "notes": ""
+    },
+    "OH": {
+      "name": "Ohio",
+      "min_age": 18,
+      "paid_contests_allowed": true,
+      "notes": ""
+    },
+    "GA": {
+      "name": "Georgia",
+      "min_age": 18,
+      "paid_contests_allowed": true,
+      "notes": ""
+    },
+    "NJ": {
+      "name": "New Jersey",
+      "min_age": 18,
+      "paid_contests_allowed": true,
+      "notes": ""
+    },
+    "PA": {
+      "name": "Pennsylvania",
+      "min_age": 18,
+      "paid_contests_allowed": true,
+      "notes": ""
+    },
+    "NC": {
+      "name": "North Carolina",
+      "min_age": 18,
+      "paid_contests_allowed": true,
+      "notes": ""
+    },
+    "CO": {
+      "name": "Colorado",
+      "min_age": 18,
+      "paid_contests_allowed": true,
+      "notes": ""
+    },
+    "MA": {
+      "name": "Massachusetts",
+      "min_age": 21,
+      "paid_contests_allowed": true,
+      "notes": "Minimum age 21 per policy."
+    },
+    "WA": {
+      "name": "Washington",
+      "min_age": 18,
+      "paid_contests_allowed": false,
+      "notes": "Paid daily fantasy contests restricted under state law."
+    },
+    "ID": {
+      "name": "Idaho",
+      "min_age": 18,
+      "paid_contests_allowed": false,
+      "notes": "Paid-entry contests disabled."
+    },
+    "MT": {
+      "name": "Montana",
+      "min_age": 18,
+      "paid_contests_allowed": false,
+      "notes": "Paid-entry contests disabled."
+    },
+    "NV": {
+      "name": "Nevada",
+      "min_age": 18,
+      "paid_contests_allowed": false,
+      "notes": "Requires a gaming license; disabled."
+    },
+    "ON": {
+      "name": "Ontario",
+      "min_age": 18,
+      "paid_contests_allowed": false,
+      "notes": "Paid contests paused pending iGaming Ontario registration."
+    },
+    "AB": {
+      "name": "Alberta",
+      "min_age": 18,
+      "paid_contests_allowed": true,
+      "notes": ""
+    },
+    "MB": {
+      "name": "Manitoba",
+      "min_age": 18,
+      "paid_contests_allowed": true,
+      "notes": ""
+    },
+    "QC": {
+      "name": "Quebec",
+      "min_age": 18,
+      "paid_contests_allowed": true,
+      "notes": "Promotional sweepstakes need a skill-testing question."
+    },
+    "BC": {
+      "name": "British Columbia",
+      "min_age": 19,
+      "paid_contests_allowed": true,
+      "notes": ""
+    },
+    "NS": {
+      "name": "Nova Scotia",
+      "min_age": 19,
+      "paid_contests_allowed": true,
+      "notes": ""
+    }
+  },
+  "denylist": [
+    "WA",
+    "ID",
+    "MT",
+    "NV",
+    "ON"
+  ],
+  "allowlist": [
+    "TX",
+    "CA",
+    "NY",
+    "FL",
+    "IL",
+    "OH",
+    "GA",
+    "NJ",
+    "PA",
+    "NC",
+    "CO",
+    "MA",
+    "AB",
+    "MB",
+    "QC",
+    "BC",
+    "NS"
+  ],
+  "responsible_gaming": {
+    "helpline_label": "National Problem Gambling Helpline: 1-800-GAMBLER",
+    "helpline_url": "https://www.ncpgambling.org/help-treatment/national-helpline/",
+    "links": [
+      {
+        "label": "National Council on Problem Gambling",
+        "url": "https://www.ncpgambling.org/"
+      },
+      {
+        "label": "Gamblers Anonymous",
+        "url": "https://www.gamblersanonymous.org/"
+      }
+    ],
+    "age_notice": "You must be at least the minimum legal age in your region (18+, 19+ or 21+ depending on where you are) to join paid contests. Placeholder resources: verify before production."
+  },
+  "disclaimer": "Advice only — TwelfthMan is not affiliated with any fantasy sports operator. Demo with synthetic data."
+}

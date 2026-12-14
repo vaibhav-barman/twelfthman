@@ -42,6 +42,8 @@ export interface UserProfile {
   wallet_balance: number
   active_contest: string
   contest_entry_fee: number
+  date_of_birth?: string | null
+  age?: number | null
 }
 
 export interface PitchReport {
@@ -379,4 +381,43 @@ export interface ChatMessage {
   mode?: IntentMode
   mode_badge?: ModeBadge
   rag_trace?: RagTrace | null
+}
+
+export interface RegionRule {
+  code: string
+  name: string
+  min_age: number
+  paid_contests_allowed: boolean
+  notes: string
+}
+
+export interface HelpLink {
+  label: string
+  url: string
+}
+
+export interface ResponsibleGamingInfo {
+  helpline_label: string
+  helpline_url: string
+  links: HelpLink[]
+  age_notice: string
+}
+
+export interface ComplianceConfigResponse {
+  mode: 'denylist' | 'allowlist'
+  default_min_age: number
+  regions: RegionRule[]
+  responsible_gaming: ResponsibleGamingInfo
+  disclaimer: string
+  synthetic: boolean
+}
+
+export interface OperatorReceipt {
+  receipt_id: string
+  operator: string
+  action: 'swap' | 'booking' | 'captain'
+  user_id: string
+  status: 'accepted' | 'rejected'
+  message: string
+  created_at: string
 }
