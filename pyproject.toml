@@ -40,3 +40,11 @@ warn_redundant_casts = true
 no_implicit_optional = true
 check_untyped_defs = true
 ignore_missing_imports = true
+
+# Tests build fakes/fixtures that deliberately bypass strict typing (duck-typed fake models,
+# pydantic-settings `_env_file`, Optional lookups asserted by the test itself). Keep the
+# tests type-checked for everything else.
+[[tool.mypy.overrides]]
+module = ["backend.tests.*", "evals.tests.*"]
+disable_error_code = ["arg-type", "call-arg", "union-attr", "misc", "operator"]
+warn_unused_ignores = false
