@@ -154,7 +154,7 @@ def test_engine_write_without_valid_token_changes_nothing() -> None:
         eng.confirm_booking(U, proposal.proposal_id, approval=wrong)
     assert eng.state_version == version
     assert eng.get_user(U).wallet_balance == wallet
-    assert eng.pending_booking is not None
+    assert eng.get_pending_booking("usr_901") is not None
 
     with pytest.raises(TypeError):
         eng.confirm_booking(U, proposal.proposal_id)  # type: ignore[call-arg]

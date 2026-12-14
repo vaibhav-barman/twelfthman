@@ -438,5 +438,36 @@
       "is_captain": false,
       "is_vice_captain": false
     }
+  ],
+  "additional_users": [
+    {
+      "user": {
+        "id": "usr_902",
+        "name": "Maya",
+        "state": "MA",
+        "state_name": "Massachusetts",
+        "kyc_verified": true,
+        "date_of_birth": "2006-06-15",
+        "wallet_balance": 100.0,
+        "active_contest": "Free Practice",
+        "contest_entry_fee": 0.0
+      },
+      "saved_roster_ids": [
+        "aus_wk_1",
+        "ind_bat_3",
+        "ind_bat_4",
+        "aus_bat_3",
+        "aus_bat_1",
+        "aus_ar_2",
+        "ind_ar_3",
+        "aus_bowl_2",
+        "aus_bowl_3",
+        "aus_bowl_4",
+        "ind_bowl_2"
+      ],
+      "captain_id": "aus_bat_1",
+      "vice_captain_id": "ind_bat_3",
+      "entries": []
+    }
   ]
 }

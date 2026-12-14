@@ -121,10 +121,14 @@ _GENERIC_WORDS: frozenset[str] = frozenset(
 )
 
 
-def _to_view(player: Player) -> RosterPlayerView:
-    return RosterPlayerView(
-        **player.model_dump(exclude={"composite_score", "is_flagged"})
-    )
+def _to_view(
+    player: Player, *, captain: bool = False, vice_captain: bool = False
+) -> RosterPlayerView:
+    """Player card. C/VC badges are per user, so the caller says whether they apply."""
+    data = player.model_dump(exclude={"composite_score", "is_flagged"})
+    data["is_captain"] = captain
+    data["is_vice_captain"] = vice_captain
+    return RosterPlayerView(**data)
 
 
 class FantasyEngine:
@@ -143,13 +147,15 @@ class FantasyEngine:
         self._operator: OperatorAdapter = (
             operator if operator is not None else MockOperator(self._repo.raw_snapshot)
         )
-        self._user: UserProfile
+        # Everything a user owns is keyed by user_id; player status, match and toss feed are shared.
+        self._users: dict[str, UserProfile] = {}
+        self._saved_rosters: dict[str, list[str]] = {}
+        self._captains: dict[str, tuple[str | None, str | None]] = {}
         self._match: MatchInfo
         self._players: dict[str, Player]
-        self._saved_roster_ids: list[str]
         self._default_simulate_player_id: str
-        self._pending_proposal: SwapProposal | None = None
-        self._pending_booking: BookingProposal | None = None
+        self._pending_proposals: dict[str, SwapProposal] = {}
+        self._pending_bookings: dict[str, BookingProposal] = {}
         # API handlers run in a threadpool: booking writes must be check-then-act atomic.
         self._booking_lock = threading.RLock()
         self._version_lock = threading.Lock()
@@ -167,42 +173,64 @@ class FantasyEngine:
             self._state_version += 1
 
     def reset_state(self) -> AppStateResponse:
-        """Restore pristine in-memory state from mock_data.json."""
+        """Restore pristine in-memory state for every user from mock_data.json.
+
+        Returns the primary demo user's state; callers needing another user's call
+        `get_app_state(user_id)`.
+        """
         self._repo.reset()
         self._operator.reset()
         snapshot = self._repo.raw_snapshot
-        user = self._repo.get_user(snapshot["user"]["id"])
-        assert user is not None
-        self._user = user
+        primary_id = snapshot["user"]["id"]
+        self._users = {}
+        self._saved_rosters = {}
+        self._captains = {}
+        for uid in self._repo.list_user_ids():
+            user = self._repo.get_user(uid)
+            assert user is not None
+            self._users[uid] = user
+            self._saved_rosters[uid] = self._repo.get_saved_roster_ids(uid)
+            self._captains[uid] = self._repo.get_captain(uid)
         self._match = self._repo.get_match()
         self._players = {p.id: p for p in self._repo.get_players()}
-        self._saved_roster_ids = self._repo.get_saved_roster_ids(user.id)
         self._default_simulate_player_id = snapshot.get(
             "default_simulate_toss_player_id", "ind_bat_1"
         )
-        self._pending_proposal = None
+        self._pending_proposals = {}
         with self._booking_lock:
-            self._pending_booking = None
+            self._pending_bookings = {}
         self._bump_state_version()
-        return self.get_app_state(self._user.id)
+        return self.get_app_state(primary_id)
 
     def _validate_user(self, user_id: str) -> UserProfile:
-        if user_id != self._user.id:
+        user = self._users.get(user_id)
+        if user is None:
             raise KeyError(f"Unknown user_id: {user_id}")
-        return self._user
+        return user
+
+    def _view(self, user_id: str, player: Player) -> RosterPlayerView:
+        """Player card with this user's C/VC badges."""
+        cap, vc = self._captains.get(user_id, (None, None))
+        return _to_view(player, captain=player.id == cap, vice_captain=player.id == vc)
+
+    def user_ids(self) -> list[str]:
+        return list(self._users)
+
+    def users_with_player(self, player_id: str) -> list[str]:
+        """Users whose saved XI contains the player (toss events fan out to these)."""
+        return [uid for uid, ids in self._saved_rosters.items() if player_id in ids]
 
     @property
     def default_simulate_player_id(self) -> str:
         return self._default_simulate_player_id
 
-    @property
-    def pending_proposal(self) -> SwapProposal | None:
-        return self._pending_proposal
+    def get_pending_proposal(self, user_id: str) -> SwapProposal | None:
+        return self._pending_proposals.get(user_id)
 
-    def clear_pending_proposal(self) -> None:
-        self._pending_proposal = None
+    def clear_pending_proposal(self, user_id: str) -> None:
+        self._pending_proposals.pop(user_id, None)
 
-    def get_user(self, user_id: str = "usr_901") -> UserProfile:
+    def get_user(self, user_id: str) -> UserProfile:
         return self._validate_user(user_id)
 
     def get_match(self) -> MatchInfo:
@@ -241,20 +269,18 @@ class FantasyEngine:
             ),
         )
 
-    def get_roster_state(self, user_id: str = "usr_901") -> RosterState:
+    def get_roster_state(self, user_id: str) -> RosterState:
         """Return roster, remaining credits, mode badge, and any flagged players."""
         self._validate_user(user_id)
-        roster_players = [self._players[pid] for pid in self._saved_roster_ids]
+        roster_players = [self._players[pid] for pid in self._saved_rosters[user_id]]
         total_used, remaining, role_counts, team_counts = self._compute_counts(
             roster_players
         )
-        views = [_to_view(p) for p in roster_players]
+        views = [self._view(user_id, p) for p in roster_players]
         flagged = [v for v in views if v.is_flagged]
         has_unconfirmed = len(flagged) > 0
-        has_pending = (
-            self._pending_proposal is not None
-            and self._pending_proposal.status == "PENDING"
-        )
+        pending = self._pending_proposals.get(user_id)
+        has_pending = pending is not None and pending.status == "PENDING"
         mode_badge: Literal["Read-Only Q&A Mode", "Human-in-the-Loop Action Mode"] = (
             "Human-in-the-Loop Action Mode"
             if (has_unconfirmed or has_pending)
@@ -273,7 +299,7 @@ class FantasyEngine:
             has_unconfirmed_player=has_unconfirmed,
         )
 
-    def get_app_state(self, user_id: str = "usr_901") -> AppStateResponse:
+    def get_app_state(self, user_id: str) -> AppStateResponse:
         """Full read-only snapshot for GET /api/v1/state."""
         user = self._validate_user(user_id)
         roster = self.get_roster_state(user_id)
@@ -282,15 +308,15 @@ class FantasyEngine:
             user=user,
             match=self._match,
             roster=roster,
-            pending_proposal=self._pending_proposal,
+            pending_proposal=self._pending_proposals.get(user_id),
             available_pool_count=len(self._players),
             contests=self.list_contests(),
             entries=self.list_entries(user_id),
-            pending_booking=self._pending_booking,
+            pending_booking=self._pending_bookings.get(user_id),
         )
 
     def rank_captain_candidates(
-        self, user_id: str = "usr_901", limit: int = 5
+        self, user_id: str, limit: int = 5
     ) -> list[CaptainCandidate]:
         """Pure ranking of CONFIRMED saved-XI players by venue_avg + recent_form_avg.
 
@@ -299,7 +325,7 @@ class FantasyEngine:
         self._validate_user(user_id)
         eligible = [
             self._players[pid]
-            for pid in self._saved_roster_ids
+            for pid in self._saved_rosters[user_id]
             if self._players[pid].playing_xi_status == PlayingXIStatus.CONFIRMED
         ]
         eligible.sort(key=lambda p: (-p.composite_score, p.id))
@@ -320,7 +346,7 @@ class FantasyEngine:
 
     def query_available_players(
         self,
-        user_id: str = "usr_901",
+        user_id: str,
         role: PlayerRole | None = None,
         max_credits: float | None = None,
         only_confirmed: bool = True,
@@ -329,7 +355,7 @@ class FantasyEngine:
     ) -> list[RosterPlayerView]:
         """Read-only advisory lookup over the 22-player match pool (zero side effects)."""
         self._validate_user(user_id)
-        in_roster = set(self._saved_roster_ids)
+        in_roster = set(self._saved_rosters[user_id])
         results: list[Player] = []
         for p in self._players.values():
             if exclude_in_roster and p.id in in_roster:
@@ -352,7 +378,7 @@ class FantasyEngine:
                 p.id,
             )
         )
-        return [_to_view(p) for p in results]
+        return [self._view(user_id, p) for p in results]
 
     def _evaluate_swap_constraints(
         self,
@@ -370,7 +396,8 @@ class FantasyEngine:
                 None,
             )
 
-        if out_player_id not in self._saved_roster_ids:
+        saved = self._saved_rosters[user_id]
+        if out_player_id not in saved:
             return (
                 SwapErrorCode.OUT_PLAYER_NOT_IN_ROSTER,
                 f"Player '{out_player_id}' is not in the saved XI.",
@@ -385,7 +412,7 @@ class FantasyEngine:
                 None,
             )
 
-        if in_player_id in self._saved_roster_ids:
+        if in_player_id in saved:
             return (
                 SwapErrorCode.IN_PLAYER_ALREADY_IN_ROSTER,
                 f"{in_player.name} is already in your saved XI.",
@@ -399,7 +426,7 @@ class FantasyEngine:
         # Simulate candidate 11-player squad
         candidate_roster = [
             in_player if pid == out_player_id else self._players[pid]
-            for pid in self._saved_roster_ids
+            for pid in saved
         ]
         used, left, role_counts, team_counts = self._compute_counts(candidate_roster)
 
@@ -477,12 +504,12 @@ class FantasyEngine:
         - Sorted by (venue_avg + recent_form_avg) descending
         """
         roster = self.get_roster_state(user_id)
-        if out_player_id not in self._saved_roster_ids:
+        if out_player_id not in self._saved_rosters[user_id]:
             raise ValueError(f"Player '{out_player_id}' is not in user's saved XI.")
 
         out_player = self._players[out_player_id]
         max_affordable = round(out_player.credits + roster.remaining_credits, 2)
-        in_roster = set(self._saved_roster_ids)
+        in_roster = set(self._saved_rosters[user_id])
 
         eligible: list[tuple[Player, ConstraintCheckSummary]] = []
         for candidate in self._players.values():
@@ -513,8 +540,8 @@ class FantasyEngine:
             return None, [], None
 
         best_player, best_summary = eligible[0]
-        alternatives = [_to_view(p) for p, _ in eligible[1:4]]
-        return _to_view(best_player), alternatives, best_summary
+        alternatives = [self._view(user_id, p) for p, _ in eligible[1:4]]
+        return self._view(user_id, best_player), alternatives, best_summary
 
     def build_templated_swap_explanation(
         self,
@@ -560,7 +587,7 @@ class FantasyEngine:
         if best is None or constraints is None:
             return None
 
-        out_view = _to_view(self._players[out_player_id])
+        out_view = self._view(user_id, self._players[out_player_id])
         credit_impact = round(best.credits - out_view.credits, 2)
         venue_delta = round(best.venue_avg - out_view.venue_avg, 2)
         form_delta = round(best.recent_form_avg - out_view.recent_form_avg, 2)
@@ -589,12 +616,12 @@ class FantasyEngine:
             provider_used=provider_used,
             alternatives=alternatives,
         )
-        self._pending_proposal = proposal
+        self._pending_proposals[user_id] = proposal
         return proposal
 
-    def swap_proposal_id(self, out_player_id: str, in_player_id: str) -> str:
+    def swap_proposal_id(self, user_id: str, out_player_id: str, in_player_id: str) -> str:
         """The id an approval for this swap is bound to."""
-        pending = self._pending_proposal
+        pending = self._pending_proposals.get(user_id)
         if (
             pending is not None
             and pending.out_player.id == out_player_id
@@ -634,33 +661,29 @@ class FantasyEngine:
             out_player_id,
             in_player_id,
             approval=approval,
-            proposal_id=self.swap_proposal_id(out_player_id, in_player_id),
+            proposal_id=self.swap_proposal_id(user_id, out_player_id, in_player_id),
         )
 
-        # Preserve C/VC badges if captain or vice-captain is swapped out
-        if out_player.is_captain:
-            out_player.is_captain = False
-            in_player.is_captain = True
-        if out_player.is_vice_captain:
-            out_player.is_vice_captain = False
-            in_player.is_vice_captain = True
+        # Preserve this user's C/VC badges if the captain or vice-captain is swapped out
+        cap, vc = self._captains.get(user_id, (None, None))
+        out_view = self._view(user_id, out_player)
+        cap = in_player_id if cap == out_player_id else cap
+        vc = in_player_id if vc == out_player_id else vc
+        self._captains[user_id] = (cap, vc)
 
-        idx = self._saved_roster_ids.index(out_player_id)
-        self._saved_roster_ids[idx] = in_player_id
-        self._repo.set_saved_roster_ids(user_id, self._saved_roster_ids)
-        self._repo.set_captain(
-            user_id,
-            next((p.id for p in self._players.values() if p.is_captain), None),
-            next((p.id for p in self._players.values() if p.is_vice_captain), None),
-        )
+        saved = self._saved_rosters[user_id]
+        saved[saved.index(out_player_id)] = in_player_id
+        self._repo.set_saved_roster_ids(user_id, saved)
+        self._repo.set_captain(user_id, cap, vc)
 
-        # Clear/mark pending proposal approved if matching
+        # Clear the pending proposal if it is the one being applied
+        pending = self._pending_proposals.get(user_id)
         if (
-            self._pending_proposal is not None
-            and self._pending_proposal.out_player.id == out_player_id
-            and self._pending_proposal.in_player.id == in_player_id
+            pending is not None
+            and pending.out_player.id == out_player_id
+            and pending.in_player.id == in_player_id
         ):
-            self._pending_proposal = None
+            del self._pending_proposals[user_id]
 
         self._bump_state_version()
         credit_delta = round(in_player.credits - out_player.credits, 2)
@@ -680,13 +703,13 @@ class FantasyEngine:
             f"Swap confirmed! Sent to your operator for confirmation. Replaced {out_player.name} ({out_player.credits:.1f} Cr) "
             f"with {in_player.name} ({in_player.credits:.1f} Cr). "
             f"Remaining credits: {updated_roster.remaining_credits:.1f} Cr. "
-            f"Your {self._user.active_contest} entry remains active with no penalty."
+            f"Your {self._validate_user(user_id).active_contest} entry remains active with no penalty."
         )
         return SwapResult(
             success=True,
             confirmation_message=confirmation,
-            swapped_out=_to_view(out_player),
-            swapped_in=_to_view(in_player),
+            swapped_out=out_view,
+            swapped_in=self._view(user_id, in_player),
             credit_delta=credit_delta,
             updated_roster=updated_roster,
         )
@@ -709,7 +732,7 @@ class FantasyEngine:
         player.playing_xi_status = new_status
         player.injury_note = reason
         self._bump_state_version()
-        affects_roster = player_id in self._saved_roster_ids
+        affects_roster = bool(self.users_with_player(player_id))
 
         if new_status in (PlayingXIStatus.INJURED, PlayingXIStatus.NOT_IN_PLAYING_XI):
             severity: Literal["info", "warning", "alert", "success"] = (
@@ -744,7 +767,7 @@ class FantasyEngine:
 
     def resolve_target_out_player_id(
         self,
-        user_id: str = "usr_901",
+        user_id: str,
         hint: str | None = None,
     ) -> str | None:
         """Resolve which player in the saved XI a user swap request targets."""
@@ -801,9 +824,8 @@ class FantasyEngine:
 
     # --- Contest booking ---
 
-    @property
-    def pending_booking(self) -> BookingProposal | None:
-        return self._pending_booking
+    def get_pending_booking(self, user_id: str) -> BookingProposal | None:
+        return self._pending_bookings.get(user_id)
 
     def list_contests(self) -> list[Contest]:
         return self._operator.list_contests()
@@ -817,7 +839,7 @@ class FantasyEngine:
             raise KeyError(contest_id)
         return contest
 
-    def list_entries(self, user_id: str = "usr_901") -> list[ContestEntry]:
+    def list_entries(self, user_id: str) -> list[ContestEntry]:
         self._validate_user(user_id)
         return self._operator.list_entries(user_id)
 
@@ -1010,7 +1032,7 @@ class FantasyEngine:
         not_needed = "Not required for free contests."
         entered = sum(1 for e in self._operator.list_entries(user_id) if e.contest_id == contest.id)
         shortfall = round(contest.entry_fee - user.wallet_balance, 2)
-        roster_players = [self._players[pid] for pid in self._saved_roster_ids]
+        roster_players = [self._players[pid] for pid in self._saved_rosters[user_id]]
         flagged = [
             f"{p.name} ({p.playing_xi_status.value})" for p in roster_players if p.is_flagged
         ]
@@ -1133,7 +1155,7 @@ class FantasyEngine:
                 explanation=explanation or " ".join([summary, *warnings]),
                 provider_used=provider_used,
             )
-            self._pending_booking = proposal
+            self._pending_bookings[user_id] = proposal
             return proposal
 
     def confirm_booking(
@@ -1151,12 +1173,8 @@ class FantasyEngine:
                 return refused(
                     BookingErrorCode.USER_NOT_FOUND, f"User '{user_id}' was not found."
                 )
-            pending = self._pending_booking
-            if (
-                pending is None
-                or pending.proposal_id != proposal_id
-                or pending.user_id != user_id
-            ):
+            pending = self._pending_bookings.get(user_id)
+            if pending is None or pending.proposal_id != proposal_id:
                 return refused(
                     BookingErrorCode.NO_PENDING_BOOKING,
                     f"Booking '{proposal_id}' is not awaiting confirmation.",
@@ -1180,7 +1198,7 @@ class FantasyEngine:
             entry = self._operator.list_entries(user_id)[-1]
             user.wallet_balance = self._operator.get_wallet(user_id)
             self._repo.save_user(user)
-            self._pending_booking = None
+            del self._pending_bookings[user_id]
             self._bump_state_version()
 
             message = (
@@ -1214,18 +1232,16 @@ class FantasyEngine:
                     error_code=BookingErrorCode.USER_NOT_FOUND,
                     error_message=f"User '{user_id}' was not found.",
                 )
-            pending = self._pending_booking
-            if (
-                pending is None
-                or pending.user_id != user_id
-                or (proposal_id is not None and pending.proposal_id != proposal_id)
+            pending = self._pending_bookings.get(user_id)
+            if pending is None or (
+                proposal_id is not None and pending.proposal_id != proposal_id
             ):
                 return BookingResult(
                     success=False,
                     error_code=BookingErrorCode.NO_PENDING_BOOKING,
                     error_message="There is no matching pending booking to cancel.",
                 )
-            self._pending_booking = None
+            del self._pending_bookings[user_id]
             return BookingResult(
                 success=True,
                 confirmation_message=(

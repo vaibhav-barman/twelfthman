@@ -108,11 +108,11 @@ def test_ranking_is_deterministic_and_ordered() -> None:
 
 def test_ties_break_by_player_id_ascending() -> None:
     eng = FantasyEngine()
-    for pid in list(eng._saved_roster_ids):
+    for pid in list(eng._saved_rosters["usr_901"]):
         eng._players[pid].venue_avg = 10.0
         eng._players[pid].recent_form_avg = 10.0
     ids = [c.player_id for c in eng.rank_captain_candidates("usr_901", limit=5)]
-    assert ids == sorted(eng._saved_roster_ids)[:5]
+    assert ids == sorted(eng._saved_rosters["usr_901"])[:5]
 
 
 def test_only_confirmed_players_are_ranked() -> None:
@@ -125,7 +125,7 @@ def test_only_confirmed_players_are_ranked() -> None:
 
 def test_fewer_than_limit_eligible() -> None:
     eng = FantasyEngine()
-    ids = list(eng._saved_roster_ids)
+    ids = list(eng._saved_rosters["usr_901"])
     for pid in ids[2:]:
         eng._players[pid].playing_xi_status = PlayingXIStatus.NOT_IN_PLAYING_XI
     assert len(eng.rank_captain_candidates("usr_901", limit=5)) == 2

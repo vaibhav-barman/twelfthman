@@ -11,4 +11,4 @@ def booking_token(user_id: str, proposal_id: str) -> ApprovalToken:
 
 
 def swap_token(engine, user_id: str, out_id: str, in_id: str) -> ApprovalToken:
-    return mint_approval("swap", user_id, engine.swap_proposal_id(out_id, in_id))
+    return mint_approval("swap", user_id, engine.swap_proposal_id(user_id, out_id, in_id))

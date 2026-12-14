@@ -150,7 +150,7 @@ def test_stage_proposal_does_not_mutate_roster_until_apply(
     assert swap_res.updated_roster.remaining_credits == 2.0
     assert swap_res.updated_roster.has_unconfirmed_player is False
     assert swap_res.updated_roster.mode_badge == "Read-Only Q&A Mode"
-    assert fresh_engine.pending_proposal is None
+    assert fresh_engine.get_pending_proposal("usr_901") is None
 
     # Clean reset restores pristine state
     fresh_engine.reset_state()
@@ -233,7 +233,7 @@ def test_staging_a_booking_writes_nothing(fresh_engine: FantasyEngine) -> None:
     assert proposal.team_credits_used == 98.5
     assert all(c.passed for c in proposal.checks)
     assert proposal.explanation
-    assert fresh_engine.pending_booking == proposal
+    assert fresh_engine.get_pending_booking("usr_901") == proposal
     assert fresh_engine.get_app_state("usr_901").pending_booking == proposal
     assert _snapshot(fresh_engine) == before
 
@@ -254,7 +254,7 @@ def test_confirm_booking_debits_wallet_and_records_entry(fresh_engine: FantasyEn
     assert fresh_engine.get_user("usr_901").wallet_balance == 35.0
     assert fresh_engine.get_contest("ct_h2h_10").spots_filled == filled_before + 1
     assert len(fresh_engine.list_entries("usr_901")) == 2
-    assert fresh_engine.pending_booking is None
+    assert fresh_engine.get_pending_booking("usr_901") is None
     assert "Head-to-Head" in fresh_engine.get_match().toss_feed[0].message
 
 
@@ -321,7 +321,7 @@ def test_confirm_requires_the_matching_proposal_id(fresh_engine: FantasyEngine) 
 
     stale = fresh_engine.confirm_booking("usr_901", first.proposal_id, approval=booking_token("usr_901", first.proposal_id))
     assert stale.error_code == BookingErrorCode.NO_PENDING_BOOKING
-    assert fresh_engine.pending_booking == second
+    assert fresh_engine.get_pending_booking("usr_901") == second
     assert _snapshot(fresh_engine) == before
 
 
@@ -361,7 +361,7 @@ def test_insufficient_funds_reports_shortfall_and_stages_nothing(
     )
     assert "$5.00" in funds.detail
     assert fresh_engine.stage_booking_proposal("usr_901", "ct_high_50") is None
-    assert fresh_engine.pending_booking is None
+    assert fresh_engine.get_pending_booking("usr_901") is None
 
 
 def test_unknown_contest_and_user_are_blocked(fresh_engine: FantasyEngine) -> None:
@@ -435,10 +435,10 @@ def test_cancel_booking_clears_only_the_matching_proposal(fresh_engine: FantasyE
 
     wrong = fresh_engine.cancel_booking("usr_901", "book_other")
     assert wrong.error_code == BookingErrorCode.NO_PENDING_BOOKING
-    assert fresh_engine.pending_booking == proposal
+    assert fresh_engine.get_pending_booking("usr_901") == proposal
 
     assert fresh_engine.cancel_booking("usr_901", proposal.proposal_id).success
-    assert fresh_engine.pending_booking is None
+    assert fresh_engine.get_pending_booking("usr_901") is None
     assert fresh_engine.confirm_booking("usr_901", proposal.proposal_id, approval=booking_token("usr_901", proposal.proposal_id)).success is False
     again = fresh_engine.cancel_booking("usr_901")
     assert again.error_code == BookingErrorCode.NO_PENDING_BOOKING
@@ -454,7 +454,7 @@ def test_reset_restores_bookings_wallet_and_spots(fresh_engine: FantasyEngine) -
 
     fresh_engine.reset_state()
 
-    assert fresh_engine.pending_booking is None
+    assert fresh_engine.get_pending_booking("usr_901") is None
     assert _snapshot(fresh_engine) == before
 
 
@@ -555,7 +555,7 @@ def test_cancel_booking_rejects_unknown_user(fresh_engine: FantasyEngine) -> Non
     fresh_engine.stage_booking_proposal("usr_901", "ct_h2h_10")
     result = fresh_engine.cancel_booking("usr_000")
     assert result.error_code == BookingErrorCode.USER_NOT_FOUND
-    assert fresh_engine.pending_booking is not None
+    assert fresh_engine.get_pending_booking("usr_901") is not None
 
 
 def test_state_version_bumps_on_every_write(fresh_engine: FantasyEngine) -> None:

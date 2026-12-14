@@ -52,7 +52,7 @@ def test_old_payloads_remain_valid():
     assert ChatResponse.model_validate(old).captain_pick is None
 
     eng = FantasyEngine()
-    proposal = eng.get_app_state().pending_proposal
+    proposal = eng.get_app_state("usr_901").pending_proposal
     if proposal is not None:
         old_p = proposal.model_dump(mode="json")
         old_p.pop("evidence")

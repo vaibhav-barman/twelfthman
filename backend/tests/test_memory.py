@@ -118,8 +118,7 @@ def _build(cache: bool = False):
 
 
 def _allow_any_user(eng: FantasyEngine) -> None:
-    """The demo engine is single-user; let it answer for other ids so isolation is testable."""
-    eng._validate_user = lambda _uid: eng._user  # type: ignore[method-assign]
+    """The engine knows both demo users; nothing to do (kept so call sites stay explicit)."""
 
 
 def _prompts(log, name: str) -> list[str]:
