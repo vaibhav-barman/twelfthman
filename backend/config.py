@@ -70,6 +70,19 @@ class Settings(BaseSettings):
         default="http://localhost:5173,http://127.0.0.1:5173", alias="CORS_ORIGINS"
     )
 
+    # Cost & latency (see docs/specs/cost-latency.md)
+    semantic_cache_enabled: bool = Field(default=True, alias="SEMANTIC_CACHE_ENABLED")
+    semantic_cache_threshold: float = Field(
+        default=0.92, gt=0.0, le=1.0, alias="SEMANTIC_CACHE_THRESHOLD"
+    )
+    semantic_cache_max_entries: int = Field(
+        default=256, ge=1, alias="SEMANTIC_CACHE_MAX_ENTRIES"
+    )
+    complexity_router_enabled: bool = Field(
+        default=True, alias="COMPLEXITY_ROUTER_ENABLED"
+    )
+    metrics_window: int = Field(default=500, ge=1, alias="METRICS_WINDOW")
+
     @property
     def resolved_google_api_key(self) -> str | None:
         """Accept either GOOGLE_API_KEY or GEMINI_API_KEY seamlessly."""
@@ -97,6 +110,10 @@ class Settings(BaseSettings):
     @property
     def data_file_path(self) -> Path:
         return BACKEND_DIR / "mock_data.json"
+
+    @property
+    def pricing_file(self) -> Path:
+        return BACKEND_DIR / "pricing.json"
 
     @property
     def policies_dir(self) -> Path:

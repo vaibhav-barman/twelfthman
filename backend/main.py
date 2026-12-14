@@ -31,6 +31,7 @@ from backend.config import PROJECT_ROOT, get_settings
 from backend.fantasy_engine import FantasyEngine, engine as default_engine
 from backend.llm_factory import LLMFactory, get_llm_factory
 from backend.models import (
+    MetricsResponse,
     AppStateResponse,
     ApproveSwapRequest,
     BookingActionResponse,
@@ -51,6 +52,7 @@ from backend.models import (
     TossWebhookRequest,
 )
 from backend.rag_pipeline import get_rag_pipeline
+from backend.telemetry import MetricsStore, get_metrics_store, request_scope
 
 logging.basicConfig(
     level=logging.INFO,
@@ -85,6 +87,7 @@ def create_app(
     fantasy_engine: FantasyEngine | None = None,
     llm_factory: LLMFactory | None = None,
     agent_graph: TwelfthmanAgentGraph | None = None,
+    metrics_store: MetricsStore | None = None,
     static_dir: Path | None = None,
 ) -> FastAPI:
     """App factory allowing clean dependency injection in tests and production."""
@@ -194,7 +197,8 @@ def create_app(
 
     @api.post("/webhooks/toss", response_model=TossEventResponse)
     def toss_webhook(payload: TossWebhookRequest) -> TossEventResponse:
-        return _handle_toss_event(payload)
+        with request_scope("/webhooks/toss", store=metrics_store):
+            return _handle_toss_event(payload)
 
     @api.post("/simulate-toss", response_model=TossEventResponse)
     def simulate_toss(
@@ -217,7 +221,8 @@ def create_app(
             reason="Ruled out at the toss — right hamstring tightness during warm-ups",
             user_id=user_id,
         )
-        return _handle_toss_event(payload)
+        with request_scope("/simulate-toss", store=metrics_store):
+            return _handle_toss_event(payload)
 
     @api.post("/approve-swap", response_model=ApproveSwapResponse)
     def approve_swap(
@@ -317,17 +322,22 @@ def create_app(
 
     @api.post("/chat", response_model=ChatResponse)
     def chat(payload: ChatRequest) -> ChatResponse:
-        try:
-            return _get_graph().run_chat(
-                message=payload.message,
-                user_id=payload.user_id,
-            )
-        except KeyError as exc:
-            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        with request_scope("/chat", store=metrics_store):
+            try:
+                return _get_graph().run_chat(
+                    message=payload.message,
+                    user_id=payload.user_id,
+                )
+            except KeyError as exc:
+                raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     @api.post("/reset", response_model=AppStateResponse)
     def reset_demo() -> AppStateResponse:
         return eng.reset_state()
+
+    @api.get("/metrics", response_model=MetricsResponse)
+    def metrics() -> MetricsResponse:
+        return (metrics_store if metrics_store is not None else get_metrics_store()).snapshot()
 
     @api.get("/health/llm", response_model=LlmHealthResponse)
     def llm_health() -> LlmHealthResponse:

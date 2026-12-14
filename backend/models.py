@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from enum import Enum
+from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, Field, computed_field
@@ -347,6 +348,88 @@ class RagTrace(BaseModel):
     provider_used: str = "deterministic"
     model_used: str = "none"
     fallbacks_tried: list[FallbackAttempt] = Field(default_factory=list)
+    # Cost & latency telemetry (docs/specs/cost-latency.md)
+    cache_hit: bool = False
+    cache_similarity: float | None = None
+    complexity: str | None = None
+    generation_tier: str | None = None
+    latency_ms: float | None = None
+    llm_calls: int = 0
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cost_usd: float = 0.0
+
+
+class QueryComplexityLevel(str, Enum):
+    SIMPLE = "SIMPLE"
+    COMPLEX = "COMPLEX"
+    UNSURE = "UNSURE"
+
+
+class QueryComplexity(BaseModel):
+    """Structured LLM output for the complexity router."""
+
+    level: Literal["SIMPLE", "COMPLEX"]
+    rationale: str = ""
+
+
+class ComplexityDecision(BaseModel):
+    level: QueryComplexityLevel
+    tier: Literal["fast", "primary"]
+    source: Literal["heuristic", "llm", "fallback", "disabled"]
+    rationale: str = ""
+
+
+class CacheStats(BaseModel):
+    hits: int = 0
+    misses: int = 0
+    size: int = 0
+    evictions: int = 0
+
+
+class LLMCallRecord(BaseModel):
+    provider: str
+    model: str
+    tier: str
+    latency_ms: float
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cost_usd: float = 0.0
+    success: bool
+    error: str | None = None
+
+
+class RequestTelemetry(BaseModel):
+    request_id: str
+    endpoint: str
+    started_at: datetime
+    latency_ms: float
+    llm_calls: list[LLMCallRecord] = Field(default_factory=list)
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cost_usd: float = 0.0
+    cache_hit: bool = False
+    complexity: str | None = None
+    intent_mode: str | None = None
+    failover_hops: int = 0
+
+
+class MetricsResponse(BaseModel):
+    window_size: int = 0
+    requests: int = 0
+    cache_hits: int = 0
+    cache_hit_rate: float = Field(default=0.0, ge=0.0, le=1.0)
+    latency_p50_ms: float = 0.0
+    latency_p95_ms: float = 0.0
+    avg_cost_per_query_usd: float = 0.0
+    total_cost_usd: float = 0.0
+    total_input_tokens: int = 0
+    total_output_tokens: int = 0
+    llm_calls: int = 0
+    failover_hops: int = 0
+    model_mix: dict[str, int] = Field(default_factory=dict)
+    complexity_mix: dict[str, int] = Field(default_factory=dict)
+    pricing_note: str = "Costs are estimates from backend/pricing.json"
 
 
 class TossWebhookRequest(BaseModel):

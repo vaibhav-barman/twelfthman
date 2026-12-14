@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useState } from 'react'
-import { api } from './api'
+import { api, fetchMetrics } from './api'
 import { CopilotDrawer } from './components/CopilotDrawer'
 import { Header } from './components/Header'
 import { MatchTossCenter } from './components/MatchTossCenter'
 import { SavedRosterPanel } from './components/SavedRosterPanel'
+import { StatsPanel } from './components/StatsPanel'
 import type {
   AppStateResponse,
   ChatMessage,
   LlmHealthResponse,
+  MetricsResponse,
   ModeBadge,
 } from './types'
 
@@ -44,6 +46,8 @@ export default function App() {
   const [isApproving, setIsApproving] = useState(false)
   const [isSending, setIsSending] = useState(false)
   const [isResetting, setIsResetting] = useState(false)
+  const [metrics, setMetrics] = useState<MetricsResponse | null>(null)
+  const [metricsError, setMetricsError] = useState(false)
   const [errorBanner, setErrorBanner] = useState<string | null>(null)
 
   const hydrate = useCallback(async () => {
@@ -67,9 +71,19 @@ export default function App() {
     }
   }, [])
 
+  const refreshMetrics = useCallback(async () => {
+    try {
+      setMetrics(await fetchMetrics())
+      setMetricsError(false)
+    } catch {
+      setMetricsError(true)
+    }
+  }, [])
+
   useEffect(() => {
     void hydrate()
-  }, [hydrate])
+    void refreshMetrics()
+  }, [hydrate, refreshMetrics])
 
   const handleSimulateToss = async () => {
     setErrorBanner(null)
@@ -192,6 +206,7 @@ export default function App() {
       // Refresh authoritative state from backend (ensures any newly staged proposal card renders)
       const freshState = await api.getState()
       setAppState(freshState)
+      void refreshMetrics()
     } catch (err) {
       setErrorBanner(err instanceof Error ? err.message : 'Chat request failed.')
     } finally {
@@ -257,7 +272,14 @@ export default function App() {
           )
         ) : (
           <div className="grid flex-1 grid-cols-1 items-start gap-6 xl:grid-cols-[320px_minmax(0,1fr)_420px]">
-            <MatchTossCenter match={appState.match} user={appState.user} />
+            <div className="flex flex-col gap-6">
+              <MatchTossCenter match={appState.match} user={appState.user} />
+              <StatsPanel
+                metrics={metrics}
+                error={metricsError}
+                onRefresh={() => void refreshMetrics()}
+              />
+            </div>
             <SavedRosterPanel
               roster={appState.roster}
               availablePoolCount={appState.available_pool_count}

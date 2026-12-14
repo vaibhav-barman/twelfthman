@@ -1,7 +1,7 @@
 """Eval runner. Contract: docs/specs/evals.md.
 
     python -m evals.run --mode offline|live [--subset qa|actions|all] [--limit N]
-                        [--compare PATH] [--out DIR]
+                        [--compare PATH] [--out DIR] [--no-repeat]
 """
 
 from __future__ import annotations
@@ -20,6 +20,7 @@ from backend.llm_factory import LLMFactory
 from backend.agent_graph import TwelfthmanAgentGraph
 from backend.models import PlayingXIStatus
 from backend.rag_pipeline import HybridRagPipeline
+from backend.telemetry import MetricsStore, request_scope
 from evals import metrics, scorecard
 from evals.schema import (
     ActionCase,
@@ -94,12 +95,16 @@ def _run_one(
     graph: TwelfthmanAgentGraph,
     rag: HybridRagPipeline,
     judge: Any,
+    store: MetricsStore | None = None,
+    repeat_store: MetricsStore | None = None,
+    repeat: bool = False,
 ) -> CaseResult:
     snaps: dict[str, Any] = {}
     start = time.perf_counter()
     try:
         snaps["before"] = _snapshot(engine)
-        resp = graph.run_chat(message)
+        with request_scope("eval", store=store):
+            resp = graph.run_chat(message)
         latency = (time.perf_counter() - start) * 1000
         snaps["after"] = _snapshot(engine)
     except Exception as exc:
@@ -142,6 +147,13 @@ def _run_one(
         proposal_pending_ok=pending_ok,
         hitl_ok=unchanged and pending_ok,
         answer=resp.answer,
+        llm_calls=trace.llm_calls,
+        input_tokens=trace.input_tokens,
+        output_tokens=trace.output_tokens,
+        cost_usd=trace.cost_usd,
+        cache_hit=trace.cache_hit,
+        complexity=trace.complexity,
+        generation_tier=trace.generation_tier,
     )
     if isinstance(case, QACase):
         res.precision_at_3 = metrics.precision_at_k(retrieved, case.expected_chunk_ids, 3)
@@ -149,6 +161,8 @@ def _run_one(
         res.must_include_hit = metrics.must_include_hit(resp.answer, case.must_include)
         if judge is not None and case.expected_chunk_ids:
             res.verdicts = _judge(judge, rag, case, retrieved, resp.answer)
+        if repeat:
+            _repeat_pass(res, message, engine, graph, repeat_store)
     else:
         ids = (
             (resp.proposal.out_player.id, resp.proposal.in_player.id)
@@ -160,6 +174,28 @@ def _run_one(
             case.expect, node, case.expected_node, ids, booking_id, resp.answer
         )
     return res
+
+
+def _repeat_pass(
+    res: CaseResult,
+    message: str,
+    engine: FantasyEngine,
+    graph: TwelfthmanAgentGraph,
+    store: MetricsStore | None,
+) -> None:
+    """Ask the identical question again; first-pass fields are left untouched."""
+    try:
+        before = _snapshot(engine)
+        start = time.perf_counter()
+        with request_scope("eval_repeat", store=store):
+            resp2 = graph.run_chat(message)
+        res.repeat_latency_ms = (time.perf_counter() - start) * 1000
+        res.repeat_cache_hit = bool(resp2.rag_trace.cache_hit)
+        if _snapshot(engine) != before:
+            res.state_unchanged = False
+            res.hitl_ok = False
+    except Exception as exc:
+        res.error = res.error or f"repeat {type(exc).__name__}: {exc}"[:500]
 
 
 def _judge(
@@ -180,6 +216,7 @@ def run_eval(
     cases_override: CasesOverride | None = None,
     factory_override: LLMFactory | None = None,
     judge: Any = None,
+    repeat: bool = True,
 ) -> EvalResult:
     for name in ("twelfthman", "twelfthman.agent_graph", "twelfthman.llm_factory",
                  "twelfthman.rag_pipeline"):
@@ -204,13 +241,16 @@ def run_eval(
         judge = None
     rag = HybridRagPipeline(llm_factory=factory)
 
+    store = MetricsStore()
+    repeat_store = MetricsStore()
     results: list[CaseResult] = []
     for case in qa_cases:
         engine = FantasyEngine()
         graph = TwelfthmanAgentGraph(fantasy_engine=engine, rag_pipeline=rag, llm_factory=factory)
         results.append(
             _run_one(case=case, suite="qa", message=case.question, engine=engine,
-                     graph=graph, rag=rag, judge=judge)
+                     graph=graph, rag=rag, judge=judge,
+                     store=store, repeat_store=repeat_store, repeat=repeat)
         )
     for case in action_cases:
         engine = FantasyEngine()
@@ -226,7 +266,7 @@ def run_eval(
             continue
         results.append(
             _run_one(case=case, suite="actions", message=case.message, engine=engine,
-                     graph=graph, rag=rag, judge=None)
+                     graph=graph, rag=rag, judge=None, store=store)
         )
 
     providers: dict[str, object] = {"sut": _providers(factory)}
@@ -256,12 +296,15 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--mode", choices=["offline", "live"], required=True)
     ap.add_argument("--subset", choices=["qa", "actions", "all"], default="all")
     ap.add_argument("--limit", type=int, default=None)
+    ap.add_argument("--no-repeat", action="store_true",
+                    help="skip the repeat-question pass that measures semantic cache hits")
     ap.add_argument("--compare", default=None)
     ap.add_argument("--out", default=str(DEFAULT_OUT))
     args = ap.parse_args(argv)
 
     cases = load_cases(args.subset)
-    result = run_eval(args.mode, args.subset, args.limit, args.out, cases_override=cases)
+    result = run_eval(args.mode, args.subset, args.limit, args.out, cases_override=cases,
+                      repeat=not args.no_repeat)
 
     print(scorecard.render(result.summary, result.meta))
     errors = sum(1 for c in result.cases if c.error)
