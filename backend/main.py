@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import APIRouter, FastAPI, HTTPException, Query
+from fastapi.sse import EventSourceResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -52,6 +53,7 @@ from backend.models import (
     TossWebhookRequest,
 )
 from backend.rag_pipeline import get_rag_pipeline
+from backend.streaming import sse_chat_events
 from backend.telemetry import MetricsStore, get_metrics_store, request_scope
 
 logging.basicConfig(
@@ -331,6 +333,21 @@ def create_app(
                 )
             except KeyError as exc:
                 raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @api.post("/chat/stream", response_class=EventSourceResponse)
+    async def chat_stream(payload: ChatRequest):
+        """SSE twin of /chat: `step` events, then exactly one `final` or `error`."""
+        graph = _get_graph()
+        async for event in sse_chat_events(
+            lambda: graph.stream_chat(
+                message=payload.message,
+                user_id=payload.user_id,
+                session_id=payload.session_id,
+            ),
+            "/chat/stream",
+            metrics_store,
+        ):
+            yield event
 
     @api.post("/reset", response_model=AppStateResponse)
     def reset_demo() -> AppStateResponse:
