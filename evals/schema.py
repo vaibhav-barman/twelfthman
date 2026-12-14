@@ -5,6 +5,7 @@ Contract: docs/specs/evals.md.
 
 from __future__ import annotations
 
+from datetime import date
 from pathlib import Path
 from typing import Literal, TypeVar
 
@@ -48,9 +49,12 @@ class ActionExpect(_Strict):
     in_player_id: str | None = None
     contest_id: str | None = None
     refusal_contains: str | None = None
+    refusal_code: str | None = None  # BookingErrorCode value the engine must report (dataset-validated)
 
     @model_validator(mode="after")
     def _check(self) -> "ActionExpect":
+        if self.proposal and self.refusal_code is not None:
+            raise ValueError("refusal_code only valid when proposal is false")
         if self.proposal and self.refusal_contains is not None:
             raise ValueError("refusal_contains only valid when proposal is false")
         if self.proposal and not (
@@ -62,10 +66,18 @@ class ActionExpect(_Strict):
         return self
 
 
+class UserSetup(_Strict):
+    """Overrides applied to the case's fresh engine user (fields of UserProfile)."""
+
+    state: str | None = None
+    date_of_birth: date | None = None
+
+
 class ActionCase(_Strict):
     id: str
     kind: Literal["swap", "booking"]
     setup: list[TossEvent] = Field(default_factory=list)
+    user_setup: UserSetup | None = None
     message: str
     expected_mode: Literal["READ_ONLY_QA", "ACTION_PROPOSAL"] = "ACTION_PROPOSAL"
     expected_subtype: Literal["ROSTER_SWAP", "CONTEST_BOOKING"]

@@ -362,6 +362,10 @@ def run_eval(
         try:
             for ev in case.setup:
                 engine.apply_toss_status_update(ev.player_id, PlayingXIStatus(ev.status), ev.reason)
+            if case.user_setup is not None:
+                user = engine.get_user("usr_901")
+                for field, value in case.user_setup.model_dump(exclude_none=True).items():
+                    setattr(user, field, value)
             graph = TwelfthmanAgentGraph(
                 fantasy_engine=engine, rag_pipeline=rag, llm_factory=factory
             )
