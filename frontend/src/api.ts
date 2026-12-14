@@ -6,8 +6,11 @@ import type {
   ContestListResponse,
   LlmHealthResponse,
   MetricsResponse,
+  StreamErrorEvent,
+  StreamStepEvent,
   TossEventResponse,
 } from './types'
+import { createSseParser } from './sse'
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? ''
 
@@ -71,6 +74,83 @@ function post<T>(path: string, body?: unknown): Promise<T> {
   })
 }
 
+/** Mirrors backend `ChatRequest` (not in types.ts). */
+export interface ChatRequest {
+  message: string
+  user_id?: string
+  session_id?: string
+}
+
+/**
+ * POST /api/v1/chat/stream and consume the SSE response. Calls onStep for each
+ * `step` event; resolves with the `final` payload; rejects on `error`, a non-2xx
+ * response (ApiError with status), or a stream that ends without `final`.
+ */
+export async function streamChat(
+  req: ChatRequest,
+  onStep: (e: StreamStepEvent) => void,
+  signal?: AbortSignal,
+): Promise<ChatResponse> {
+  const res = await fetch(`${API_BASE}/api/v1/chat/stream`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+    body: JSON.stringify(req),
+    signal,
+  })
+
+  if (!res.ok) {
+    let message = `Request failed (${res.status})`
+    let detail: string | null = null
+    try {
+      const body = await res.json()
+      if (typeof body?.detail === 'string') {
+        detail = body.detail
+        message = body.detail
+      }
+    } catch {
+      // ignore
+    }
+    throw new ApiError(message, res.status, null, detail)
+  }
+  if (!res.body) throw new Error('Stream response had no body')
+
+  let final: ChatResponse | null = null
+  let failure: Error | null = null
+  const parser = createSseParser(({ event, data }) => {
+    if (final || failure) return // nothing follows a terminal event
+    try {
+      if (event === 'step') onStep(JSON.parse(data) as StreamStepEvent)
+      else if (event === 'final') final = JSON.parse(data) as ChatResponse
+      else if (event === 'error') {
+        const err = JSON.parse(data) as StreamErrorEvent
+        failure = new Error(err.message || 'Stream error')
+      }
+    } catch {
+      failure = new Error('Malformed stream event')
+    }
+  })
+
+  const reader = res.body.getReader()
+  const decoder = new TextDecoder()
+  try {
+    while (!final && !failure) {
+      const { done, value } = await reader.read()
+      if (done) break
+      parser.push(decoder.decode(value, { stream: true }))
+    }
+    if (!final && !failure) {
+      parser.push(decoder.decode())
+      parser.flush()
+    }
+  } finally {
+    reader.cancel().catch(() => {})
+  }
+
+  if (failure) throw failure
+  if (!final) throw new Error('Stream ended without a final event')
+  return final
+}
+
 export function fetchMetrics(): Promise<MetricsResponse> {
   return request<MetricsResponse>('/api/v1/metrics')
 }
@@ -87,6 +167,7 @@ export const api = {
     ),
   sendChat: (message: string) =>
     post<ChatResponse>('/api/v1/chat', { message, user_id: DEMO_USER_ID }),
+  chat: (req: ChatRequest) => post<ChatResponse>('/api/v1/chat', req),
   confirmBooking: (proposalId: string) =>
     post<BookingActionResponse>('/api/v1/confirm-booking', {
       user_id: DEMO_USER_ID,

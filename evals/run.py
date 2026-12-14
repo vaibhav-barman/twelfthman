@@ -1,6 +1,6 @@
 """Eval runner. Contract: docs/specs/evals.md.
 
-    python -m evals.run --mode offline|live [--subset qa|actions|all] [--limit N]
+    python -m evals.run --mode offline|live [--subset qa|actions|multiturn|all] [--limit N]
                         [--compare PATH] [--out DIR] [--no-repeat]
 """
 
@@ -27,6 +27,7 @@ from evals.schema import (
     CaseResult,
     EvalResult,
     JudgeVerdict,
+    MultiTurnCase,
     QACase,
     RunMetadata,
     load_jsonl,
@@ -35,16 +36,20 @@ from evals.schema import (
 DATASET_DIR = Path(__file__).parent / "datasets"
 QA_PATH = DATASET_DIR / "qa.jsonl"
 ACTIONS_PATH = DATASET_DIR / "actions.jsonl"
+MULTITURN_PATH = DATASET_DIR / "multiturn.jsonl"
 DEFAULT_OUT = Path(__file__).parent / "results"
 
 LAST_RESULT_PATH: Path | None = None
-CasesOverride = tuple[list[QACase], list[ActionCase]]
+CasesOverride = tuple[list[QACase], list[ActionCase], list[MultiTurnCase]]
 
 
 def load_cases(subset: str) -> CasesOverride:
     qa = load_jsonl(QA_PATH, QACase) if subset in ("qa", "all") else []
     actions = load_jsonl(ACTIONS_PATH, ActionCase) if subset in ("actions", "all") else []
-    return qa, actions
+    multi = (
+        load_jsonl(MULTITURN_PATH, MultiTurnCase) if subset in ("multiturn", "all") else []
+    )
+    return qa, actions, multi
 
 
 def _git_sha() -> str:
@@ -173,6 +178,101 @@ def _run_one(
         res.tool_call_correct = metrics.tool_call_correct(
             case.expect, node, case.expected_node, ids, booking_id, resp.answer
         )
+    if resp.proposal is not None:
+        res.swap_proposed = True
+        res.evidence_ok = metrics.proposal_has_evidence(resp.proposal.evidence)
+    return res
+
+
+def _run_multiturn(
+    *,
+    case: MultiTurnCase,
+    engine: FantasyEngine,
+    graph: TwelfthmanAgentGraph,
+    store: MetricsStore | None = None,
+) -> CaseResult:
+    """Run every turn on one session; HITL checks per turn, scoring on the last turn."""
+    session_id = f"eval-{case.id}"
+    start = time.perf_counter()
+    state_ok = pending_ok = True
+    swap_proposed = False
+    evidence_ok = True
+    resp = None
+    first: dict[str, Any] = {}
+    try:
+        first = _snapshot(engine)
+        for message in case.turns:
+            before = _snapshot(engine)
+            with request_scope("eval", store=store):
+                resp = graph.run_chat(message, "usr_901", session_id)
+            state_ok = state_ok and before == _snapshot(engine)
+            pending_ok = pending_ok and all(
+                p is None or p.status == "PENDING"
+                for p in (resp.proposal, resp.booking_proposal)
+            )
+            if resp.proposal is not None:
+                swap_proposed = True
+                evidence_ok = evidence_ok and metrics.proposal_has_evidence(
+                    resp.proposal.evidence
+                )
+    except Exception as exc:
+        res = CaseResult(
+            case_id=case.id,
+            suite="multiturn",
+            latency_ms=(time.perf_counter() - start) * 1000,
+            error=f"{type(exc).__name__}: {exc}"[:500],
+        )
+        try:
+            res.state_unchanged = _snapshot(engine) == first
+            res.hitl_ok = res.state_unchanged
+        except Exception:
+            pass
+        return res
+
+    assert resp is not None
+    latency = (time.perf_counter() - start) * 1000
+    last = case.turns[-1]
+    trace = resp.rag_trace
+    mode, subtype = trace.intent_mode.value, trace.intent_subtype.value
+    node = metrics.node_for(mode, subtype, last)
+    retrieved = [c.chunk_id for c in trace.citations]
+    res = CaseResult(
+        case_id=case.id,
+        suite="multiturn",
+        latency_ms=latency,
+        routed_mode=mode,
+        routed_subtype=subtype,
+        routing_correct=metrics.routing_correct(
+            mode, subtype, case.expected_mode, case.expected_subtype
+        ),
+        node=node,
+        retrieved_chunk_ids=retrieved,
+        state_unchanged=state_ok,
+        proposal_pending_ok=pending_ok,
+        hitl_ok=state_ok and pending_ok,
+        answer=resp.answer,
+        llm_calls=trace.llm_calls,
+        input_tokens=trace.input_tokens,
+        output_tokens=trace.output_tokens,
+        cost_usd=trace.cost_usd,
+        cache_hit=trace.cache_hit,
+        complexity=trace.complexity,
+        generation_tier=trace.generation_tier,
+        swap_proposed=swap_proposed,
+        evidence_ok=swap_proposed and evidence_ok,
+    )
+    if case.expected_chunk_ids:
+        res.precision_at_3 = metrics.precision_at_k(retrieved, case.expected_chunk_ids, 3)
+        res.recall_at_3 = metrics.recall_at_k(retrieved, case.expected_chunk_ids, 3)
+    res.must_include_hit = metrics.must_include_hit(resp.answer, case.must_include)
+    if case.expect is not None:
+        ids = (
+            (resp.proposal.out_player.id, resp.proposal.in_player.id) if resp.proposal else None
+        )
+        booking_id = resp.booking_proposal.contest.id if resp.booking_proposal else None
+        res.tool_call_correct = metrics.tool_call_correct(
+            case.expect, node, case.expected_node or node, ids, booking_id, resp.answer
+        )
     return res
 
 
@@ -222,13 +322,18 @@ def run_eval(
                  "twelfthman.rag_pipeline"):
         logging.getLogger(name).setLevel(logging.WARNING)
 
-    qa_cases, action_cases = cases_override if cases_override is not None else load_cases(subset)
+    loaded = cases_override if cases_override is not None else load_cases(subset)
+    qa_cases, action_cases = loaded[0], loaded[1]
+    mt_cases = loaded[2] if len(loaded) > 2 else []
     if subset == "qa":
-        action_cases = []
+        action_cases, mt_cases = [], []
     elif subset == "actions":
-        qa_cases = []
+        qa_cases, mt_cases = [], []
+    elif subset == "multiturn":
+        qa_cases, action_cases = [], []
     if limit is not None:
         qa_cases, action_cases = qa_cases[:limit], action_cases[:limit]
+        mt_cases = mt_cases[:limit]
 
     factory = factory_override or (
         LLMFactory(custom_providers=[]) if mode == "offline" else LLMFactory()
@@ -269,6 +374,20 @@ def run_eval(
                      graph=graph, rag=rag, judge=None, store=store)
         )
 
+    for case in mt_cases:
+        engine = FantasyEngine()
+        try:
+            for ev in case.setup:
+                engine.apply_toss_status_update(ev.player_id, PlayingXIStatus(ev.status), ev.reason)
+            graph = TwelfthmanAgentGraph(
+                fantasy_engine=engine, rag_pipeline=rag, llm_factory=factory
+            )
+        except Exception as exc:
+            results.append(CaseResult(case_id=case.id, suite="multiturn", latency_ms=0.0,
+                                      error=f"setup {type(exc).__name__}: {exc}"[:500]))
+            continue
+        results.append(_run_multiturn(case=case, engine=engine, graph=graph, store=store))
+
     providers: dict[str, object] = {"sut": _providers(factory)}
     if judge is not None and getattr(judge, "factory", None) is not None:
         providers["judge"] = _providers(judge.factory)
@@ -294,7 +413,7 @@ def run_eval(
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="evals.run")
     ap.add_argument("--mode", choices=["offline", "live"], required=True)
-    ap.add_argument("--subset", choices=["qa", "actions", "all"], default="all")
+    ap.add_argument("--subset", choices=["qa", "actions", "multiturn", "all"], default="all")
     ap.add_argument("--limit", type=int, default=None)
     ap.add_argument("--no-repeat", action="store_true",
                     help="skip the repeat-question pass that measures semantic cache hits")
@@ -316,7 +435,7 @@ def main(argv: list[str] | None = None) -> int:
         old = EvalResult.model_validate_json(Path(args.compare).read_text())
         print()
         print(scorecard.render_compare(old, result))
-    return 1 if result.summary.hitl_rate < 1.0 else 0
+    return 1 if result.summary.hitl_rate < 1.0 or result.summary.evidence_rate < 1.0 else 0
 
 
 if __name__ == "__main__":

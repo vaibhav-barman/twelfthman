@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
 from dataclasses import dataclass, field, replace
@@ -32,6 +33,12 @@ from backend.models import (
     LlmHealthResponse,
     ProviderHealthItem,
 )
+from backend.resilience import (
+    CircuitBreaker,
+    ErrorClass,
+    classify_error,
+    retry_call,
+)
 from backend.telemetry import estimate_cost, record_llm_call
 
 # Shared pool so a timed-out (hung) call never blocks failover; the abandoned
@@ -39,6 +46,7 @@ from backend.telemetry import estimate_cost, record_llm_call
 _LLM_EXECUTOR = ThreadPoolExecutor(max_workers=16, thread_name_prefix="tm-llm")
 
 logger = logging.getLogger("twelfthman.llm_factory")
+resilience_logger = logging.getLogger("twelfthman.resilience")
 
 T = TypeVar("T")
 
@@ -74,6 +82,14 @@ BLOCKED_FINISH_REASONS = {
 
 class EmptyOrBlockedResponseError(RuntimeError):
     """Raised when an LLM returns an empty string or safety-blocked response."""
+
+
+class ProviderHungError(TimeoutError):
+    """Executor-level timeout: the call hung. Not retried (would double the wait)."""
+
+
+class CircuitOpenError(RuntimeError):
+    """Raised when a provider is skipped because its circuit breaker is open."""
 
 
 class AllProvidersFailedError(RuntimeError):
@@ -291,8 +307,14 @@ class LLMFactory:
         custom_providers: list[ProviderSpec] | None = None,
         provider_names: list[str] | None = None,
         model_override: str | None = None,
+        breaker_clock: Callable[[], float] | None = None,
+        sleep_fn: Callable[[float], Any] | None = None,
     ) -> None:
         self._settings = settings or get_settings()
+        self._breaker_clock = breaker_clock or time.monotonic
+        self._sleep_fn = sleep_fn or time.sleep
+        self._breakers: dict[str, CircuitBreaker] = {}
+        self._breakers_lock = threading.Lock()
         self._timeout = max(1.0, float(self._settings.llm_timeout_seconds))
         self._max_retries = max(0, min(1, int(self._settings.llm_max_retries)))
         self._model_cache: dict[tuple[str, str], Runnable] = {}
@@ -312,6 +334,39 @@ class LLMFactory:
             ]
 
         self._log_startup_status()
+
+    def _breaker_for(self, provider_name: str) -> CircuitBreaker:
+        with self._breakers_lock:
+            breaker = self._breakers.get(provider_name)
+            if breaker is None:
+                breaker = CircuitBreaker(
+                    provider_name,
+                    failure_threshold=self._settings.breaker_failure_threshold,
+                    cooldown_seconds=self._settings.breaker_cooldown_seconds,
+                    clock=self._breaker_clock,
+                )
+                self._breakers[provider_name] = breaker
+            return breaker
+
+    def _log_hop(
+        self,
+        provider: str,
+        model: str,
+        outcome: str,
+        attempts: int,
+        breaker: CircuitBreaker,
+    ) -> None:
+        resilience_logger.info(
+            json.dumps(
+                {
+                    "provider": provider,
+                    "model": model,
+                    "outcome": outcome,
+                    "attempts": attempts,
+                    "breaker_state": breaker.state.value,
+                }
+            )
+        )
 
     def _discover_providers(self) -> list[ProviderSpec]:
         s = self._settings
@@ -423,6 +478,8 @@ class LLMFactory:
                 active=spec.active,
                 env_var=spec.env_var,
                 supported_models=spec.supported_models,
+                breaker_state=self._breaker_for(spec.name).state,
+                consecutive_failures=self._breaker_for(spec.name).consecutive_failures,
             )
             for idx, spec in enumerate(self._providers)
         ]
@@ -451,7 +508,8 @@ class LLMFactory:
 
         wrapped_runnables: list[Runnable] = []
 
-        for spec, chosen_model_id in specs:
+        for idx, (spec, chosen_model_id) in enumerate(specs):
+            is_last = idx == len(specs) - 1
             assert spec.builder is not None
             cache_key = (spec.name, chosen_model_id)
             if cache_key not in self._model_cache:
@@ -482,8 +540,9 @@ class LLMFactory:
                 model_name: str,
                 runnable: Runnable,
                 raw_mode: bool,
+                is_last: bool,
             ) -> Runnable:
-                def _invoke_with_guardrails(payload: Any) -> Any:
+                def _attempt(payload: Any) -> Any:
                     started = time.perf_counter()
                     in_tok = out_tok = 0
 
@@ -510,7 +569,7 @@ class LLMFactory:
                             # Abandon the hung call (cancel is a no-op if running);
                             # do not wait for it so failover proceeds immediately.
                             future.cancel()
-                            raise TimeoutError(
+                            raise ProviderHungError(
                                 f"Provider {provider_name} ({model_name}) timed out after {self._timeout}s"
                             ) from exc
 
@@ -536,12 +595,66 @@ class LLMFactory:
                     except Exception as exc:
                         short_err = f"{type(exc).__name__}: {str(exc)[:220]}"
                         logger.warning(
-                            "LLM failover triggered on %s (%s): %s",
+                            "LLM attempt failed on %s (%s): %s",
                             provider_name,
                             model_name,
                             short_err,
                         )
                         _record(False, short_err)
+                        raise
+
+                def _invoke_with_guardrails(payload: Any) -> Any:
+                    breaker = self._breaker_for(provider_name)
+                    if not breaker.allow():
+                        err = "CircuitOpen: circuit open, provider skipped"
+                        # A skip never reaches the provider, so it is not an LLM call.
+                        call_state["fallbacks_tried"].append(
+                            FallbackAttempt(
+                                provider=provider_name, model=model_name, error=err
+                            )
+                        )
+                        self._log_hop(provider_name, model_name, "skipped", 0, breaker)
+                        raise CircuitOpenError(
+                            f"circuit open for provider {provider_name}"
+                        )
+
+                    s = self._settings
+                    attempts_made = 0
+
+                    def _should_retry(e: BaseException) -> bool:
+                        if isinstance(e, ProviderHungError):
+                            return False
+                        cls = classify_error(e)
+                        if cls is ErrorClass.RATE_LIMITED:
+                            # Fail over at once if a later provider exists.
+                            return is_last
+                        return cls is ErrorClass.TRANSIENT
+
+                    def _counted() -> Any:
+                        nonlocal attempts_made
+                        attempts_made += 1
+                        return _attempt(payload)
+
+                    try:
+                        result = retry_call(
+                            _counted,
+                            attempts=s.llm_retry_attempts,
+                            base_delay=s.llm_backoff_base_seconds,
+                            max_delay=s.llm_backoff_max_seconds,
+                            is_retryable=_should_retry,
+                            sleep=self._sleep_fn,
+                        )
+                    except Exception as exc:
+                        breaker.record_failure()
+                        short_err = f"{type(exc).__name__}: {str(exc)[:220]}"
+                        if attempts_made > 1:
+                            short_err += f" (after {attempts_made} attempts)"
+                        logger.warning(
+                            "LLM failover triggered on %s (%s): %s",
+                            provider_name,
+                            model_name,
+                            short_err,
+                        )
                         call_state["fallbacks_tried"].append(
                             FallbackAttempt(
                                 provider=provider_name,
@@ -549,12 +662,22 @@ class LLMFactory:
                                 error=short_err,
                             )
                         )
+                        self._log_hop(
+                            provider_name, model_name, "failure", attempts_made, breaker
+                        )
                         raise
+                    breaker.record_success()
+                    self._log_hop(
+                        provider_name, model_name, "success", attempts_made, breaker
+                    )
+                    return result
 
                 return RunnableLambda(_invoke_with_guardrails)
 
             wrapped_runnables.append(
-                _make_step(spec.name, chosen_model_id, target_runnable, raw_mode)
+                _make_step(
+                    spec.name, chosen_model_id, target_runnable, raw_mode, is_last
+                )
             )
 
         primary = wrapped_runnables[0]

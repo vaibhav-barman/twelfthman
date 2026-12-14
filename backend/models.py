@@ -33,6 +33,7 @@ class IntentSubtype(str, Enum):
     PLAYER_ADVISORY = "PLAYER_ADVISORY"
     ROSTER_SWAP = "ROSTER_SWAP"
     CONTEST_BOOKING = "CONTEST_BOOKING"
+    CAPTAIN_PICK = "CAPTAIN_PICK"
 
 
 class SwapErrorCode(str, Enum):
@@ -166,6 +167,24 @@ class ConstraintCheckSummary(BaseModel):
     playing_xi_confirmed: bool
 
 
+class EvidenceItem(BaseModel):
+    """One piece of evidence backing a swap proposal (policy chunk or engine stats)."""
+
+    kind: Literal["policy", "stats"]
+    chunk_id: str | None = None
+    section_title: str
+    excerpt: str = ""
+    source_file: str | None = None
+
+
+class SwapRationale(BaseModel):
+    """LLM structured output explaining a deterministic swap proposal."""
+
+    summary: str
+    key_factors: list[str] = Field(default_factory=list, max_length=4)
+    cited_chunk_ids: list[str] = Field(default_factory=list)
+
+
 class SwapProposal(BaseModel):
     proposal_id: str
     user_id: str
@@ -182,6 +201,8 @@ class SwapProposal(BaseModel):
     explanation: str
     provider_used: str = "deterministic-engine"
     alternatives: list[RosterPlayerView] = Field(default_factory=list)
+    evidence: list[EvidenceItem] = Field(default_factory=list)
+    key_factors: list[str] = Field(default_factory=list)
 
 
 class SwapResult(BaseModel):
@@ -196,6 +217,31 @@ class SwapResult(BaseModel):
 
 
 # --- Contest Booking ---
+
+
+class CaptainCandidate(BaseModel):
+    player_id: str
+    name: str
+    team: str
+    role: PlayerRole
+    score: float
+    reason: str = ""
+
+
+class CaptainPick(BaseModel):
+    """LLM structured output: ids must come from the deterministic candidate set."""
+
+    captain_id: str
+    vice_captain_id: str
+    rationale: str = ""
+
+
+class CaptainPickResult(BaseModel):
+    captain: CaptainCandidate
+    vice_captain: CaptainCandidate
+    candidates: list[CaptainCandidate]
+    rationale: str
+    provider_used: str = "deterministic-engine"
 
 
 class Contest(BaseModel):
@@ -277,7 +323,8 @@ class IntentClassification(BaseModel):
             "POLICY_RAG for rules/compliance/scoring/KYC questions, "
             "PLAYER_ADVISORY for read-only player stats or backup recommendations, "
             "ROSTER_SWAP when requesting a concrete roster replacement proposal, "
-            "CONTEST_BOOKING when commanding a contest entry to be booked."
+            "CONTEST_BOOKING when commanding a contest entry to be booked, "
+            "CAPTAIN_PICK when asking who to captain / vice-captain (read-only advice)."
         )
     )
     rationale: str = Field(
@@ -459,6 +506,29 @@ class CancelBookingRequest(BaseModel):
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=1500)
     user_id: str = "usr_901"
+    session_id: str | None = Field(
+        default=None, min_length=8, max_length=64, pattern=r"^[A-Za-z0-9_-]+$"
+    )
+
+
+class StreamStep(str, Enum):
+    ROUTING = "ROUTING"
+    CACHE_LOOKUP = "CACHE_LOOKUP"
+    RETRIEVING = "RETRIEVING"
+    RERANKING = "RERANKING"
+    GENERATING = "GENERATING"
+    RANKING_PLAYERS = "RANKING_PLAYERS"
+    STAGING_PROPOSAL = "STAGING_PROPOSAL"
+    PICKING_CAPTAIN = "PICKING_CAPTAIN"
+
+
+class StreamStepEvent(BaseModel):
+    step: StreamStep
+    label: str
+
+
+class StreamErrorEvent(BaseModel):
+    message: str
 
 
 class ChatResponse(BaseModel):
@@ -467,6 +537,7 @@ class ChatResponse(BaseModel):
     mode_badge: Literal["Read-Only Q&A Mode", "Human-in-the-Loop Action Mode"]
     proposal: SwapProposal | None = None
     booking_proposal: BookingProposal | None = None
+    captain_pick: CaptainPickResult | None = None
     rag_trace: RagTrace
     roster_mutated: bool = False
 
@@ -487,6 +558,12 @@ class AppStateResponse(BaseModel):
     pending_booking: BookingProposal | None = None
 
 
+class BreakerState(str, Enum):
+    CLOSED = "CLOSED"
+    OPEN = "OPEN"
+    HALF_OPEN = "HALF_OPEN"
+
+
 class ProviderHealthItem(BaseModel):
     order: int
     provider: str
@@ -495,6 +572,8 @@ class ProviderHealthItem(BaseModel):
     active: bool
     env_var: str
     supported_models: list[str] = Field(default_factory=list)
+    breaker_state: BreakerState = BreakerState.CLOSED
+    consecutive_failures: int = 0
 
 
 class LlmHealthResponse(BaseModel):
