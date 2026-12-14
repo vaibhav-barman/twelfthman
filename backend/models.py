@@ -544,44 +544,51 @@ class MetricsResponse(BaseModel):
     pricing_note: str = "Costs are estimates from backend/pricing.json"
 
 
+PLAYER_ID_PATTERN = r"^[a-z]{3}_[a-z]{2,4}_\d{1,2}$"
+CONTEST_ID_PATTERN = r"^ct_[a-z0-9_]{1,32}$"
+PROPOSAL_ID_PATTERN = r"^(prop|book)_[0-9a-f]{8}$"
+USER_ID_PATTERN = r"^usr_\d{3,6}$"
+SESSION_ID_PATTERN = r"^[A-Za-z0-9_-]{8,64}$"
+
+
 def _deprecated_user_id() -> Any:
     return Field(
         default=None,
+        pattern=USER_ID_PATTERN,
+        max_length=16,
         description="Deprecated and ignored: the user comes from the bearer token.",
         json_schema_extra={"deprecated": True},
     )
 
 
 class TossWebhookRequest(BaseModel):
-    player_id: str
+    player_id: str = Field(max_length=16, pattern=PLAYER_ID_PATTERN)
     status: PlayingXIStatus
-    reason: str | None = None
+    reason: str | None = Field(default=None, max_length=200)
     user_id: str | None = _deprecated_user_id()
 
 
 class ApproveSwapRequest(BaseModel):
     user_id: str | None = _deprecated_user_id()
-    proposal_id: str | None = None
-    out_player_id: str | None = None
-    in_player_id: str | None = None
+    proposal_id: str | None = Field(default=None, max_length=13, pattern=PROPOSAL_ID_PATTERN)
+    out_player_id: str | None = Field(default=None, max_length=16, pattern=PLAYER_ID_PATTERN)
+    in_player_id: str | None = Field(default=None, max_length=16, pattern=PLAYER_ID_PATTERN)
 
 
 class ConfirmBookingRequest(BaseModel):
     user_id: str | None = _deprecated_user_id()
-    proposal_id: str
+    proposal_id: str = Field(max_length=13, pattern=PROPOSAL_ID_PATTERN)
 
 
 class CancelBookingRequest(BaseModel):
     user_id: str | None = _deprecated_user_id()
-    proposal_id: str | None = None
+    proposal_id: str | None = Field(default=None, max_length=13, pattern=PROPOSAL_ID_PATTERN)
 
 
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=1500)
     user_id: str | None = _deprecated_user_id()
-    session_id: str | None = Field(
-        default=None, min_length=8, max_length=64, pattern=r"^[A-Za-z0-9_-]+$"
-    )
+    session_id: str | None = Field(default=None, min_length=8, max_length=64, pattern=SESSION_ID_PATTERN)
 
 
 class StreamStep(str, Enum):

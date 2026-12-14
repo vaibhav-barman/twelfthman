@@ -228,7 +228,7 @@ def test_confirm_booking_rejects_stale_missing_and_ineligible_requests() -> None
     assert client.post("/api/v1/confirm-booking", json={}).status_code == 422
 
     proposal = _stage_via_chat(client)
-    stale = client.post("/api/v1/confirm-booking", json={"proposal_id": "book_stale"})
+    stale = client.post("/api/v1/confirm-booking", json={"proposal_id": "book_deadbeef"})
     assert stale.status_code == 409
     assert stale.json()["detail"]["error_code"] == "NO_PENDING_BOOKING"
 
