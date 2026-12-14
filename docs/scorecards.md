@@ -143,3 +143,11 @@ Notes:
 
 - The eval runner drives the agent graph and engine directly, below the HTTP layer, so JWT auth, rate limits and CORS do not change what it measures. The auth paths are covered by the API tests instead: 401 without a token or with an expired one, 403/404 when user A touches user B's proposal, 429 with `Retry-After`, and 401 on a bad webhook signature.
 - No quality change, as expected: WS5 changes the HTTP surface and the frontend, not the agent.
+
+## WS6: Production polish (lint, types, Qdrant flag, Compose, CI, README)
+
+No agent behaviour change. Offline eval (65 cases) matches the committed baseline exactly (`make ci-eval`: no regression): precision@3 36.7%, recall@3 93.3%, routing 89.2%, tool-call 95.2%, HITL 100%, evidence 100%.
+
+- `docker compose up --wait` with images built: healthy in 11 s (target under 2 minutes). Cold image build about 2 min.
+- `VECTOR_STORE=qdrant docker compose --profile qdrant up --wait`: healthy; the backend creates `twelfthman_policies` in the Qdrant service.
+- CI runs ruff, mypy, pytest, frontend build and tests, and the offline eval baseline gate. No live evals in CI.
