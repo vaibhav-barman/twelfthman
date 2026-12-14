@@ -23,6 +23,7 @@ import logging
 import re
 import time
 import uuid
+from collections.abc import Iterator
 from typing import Any, Literal, TypedDict
 
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -50,6 +51,7 @@ from backend.models import (
     CaptainPick,
     CaptainPickResult,
     ChatResponse,
+    StreamStepEvent,
     CitationItem,
     Contest,
     ContestEntry,
@@ -69,6 +71,7 @@ from backend.models import (
 )
 from backend.rag_pipeline import HybridRagPipeline, get_rag_pipeline
 from backend.semantic_cache import SemanticCache
+from backend.streaming import events_for_node
 from backend.telemetry import current_collector
 
 logger = logging.getLogger("twelfthman.agent_graph")
@@ -1504,7 +1507,20 @@ class TwelfthmanAgentGraph:
     def run_chat(
         self, message: str, user_id: str = "usr_901", session_id: str | None = None
     ) -> ChatResponse:
-        """Execute a user chat turn through the LangGraph Dual-Mode Intent Router.
+        """Execute a user chat turn and return the final response (see `stream_chat`)."""
+        response: ChatResponse | None = None
+        for item in self.stream_chat(message, user_id, session_id):
+            if isinstance(item, ChatResponse):
+                response = item
+        if response is None:  # pragma: no cover - stream_chat always ends with a response
+            raise RuntimeError("chat turn produced no response")
+        return response
+
+    def stream_chat(
+        self, message: str, user_id: str = "usr_901", session_id: str | None = None
+    ) -> Iterator[StreamStepEvent | ChatResponse]:
+        """Run a chat turn, yielding a `StreamStepEvent` as each graph node starts and
+        the final `ChatResponse` last. `run_chat` and `/chat/stream` share this.
 
         With `session_id` the turn runs on thread `user_id:session_id` and sees prior
         history. Without one it runs on a throwaway thread (no memory).
@@ -1531,7 +1547,14 @@ class TwelfthmanAgentGraph:
             turn_input["history"] = prior_history
             turn_input["preferences"] = self.preferences.observe(user_id, message)
         try:
-            final: AgentState = self._graph.invoke(turn_input, config=config)
+            final: AgentState = {}
+            for mode_name, chunk in self._graph.stream(
+                turn_input, config=config, stream_mode=["tasks", "values"]
+            ):
+                if mode_name == "values":
+                    final = chunk
+                elif "input" in chunk:  # a task is starting (results carry "result")
+                    yield from events_for_node(chunk["name"])
         finally:
             if not stateful:
                 self._saver.delete_thread(thread_id)
@@ -1597,7 +1620,7 @@ class TwelfthmanAgentGraph:
                 self._cache.put(message, response, user_id=user_id, state_version=version)
             except Exception as exc:
                 logger.warning("semantic cache store failed: %s", exc)
-        return response
+        yield response
 
     def run_toss_webhook_proposal(
         self, player_id: str, user_id: str = "usr_901"
