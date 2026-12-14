@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Literal
 
 from backend.config import get_settings
+from backend.data.synthetic import SyntheticJsonRepository
 from backend.models import (
     AppStateResponse,
     BookingErrorCode,
@@ -123,10 +124,14 @@ def _to_view(player: Player) -> RosterPlayerView:
 class FantasyEngine:
     """In-memory deterministic fantasy cricket rules engine with pristine reset."""
 
-    def __init__(self, data_path: Path | None = None) -> None:
-        self._data_path = data_path or get_settings().data_file_path
-        with self._data_path.open("r", encoding="utf-8") as fh:
-            self._pristine_raw: dict = json.load(fh)
+    def __init__(
+        self,
+        data_path: Path | None = None,
+        repository: SyntheticJsonRepository | None = None,
+    ) -> None:
+        # Players, match, user, roster and captains persist through the repository; the engine
+        # keeps a working copy hydrated from it. Contests, wallet entries stay here until 4.2.
+        self._repo = repository if repository is not None else SyntheticJsonRepository(data_path)
         self._user: UserProfile
         self._match: MatchInfo
         self._players: dict[str, Player]
@@ -154,13 +159,14 @@ class FantasyEngine:
 
     def reset_state(self) -> AppStateResponse:
         """Restore pristine in-memory state from mock_data.json."""
-        snapshot = copy.deepcopy(self._pristine_raw)
-        self._user = UserProfile.model_validate(snapshot["user"])
-        self._match = MatchInfo.model_validate(snapshot["match"])
-        self._players = {
-            p["id"]: Player.model_validate(p) for p in snapshot["players"]
-        }
-        self._saved_roster_ids = list(snapshot["saved_roster_ids"])
+        self._repo.reset()
+        snapshot = self._repo.raw_snapshot
+        user = self._repo.get_user(snapshot["user"]["id"])
+        assert user is not None
+        self._user = user
+        self._match = self._repo.get_match()
+        self._players = {p.id: p for p in self._repo.get_players()}
+        self._saved_roster_ids = self._repo.get_saved_roster_ids(user.id)
         self._default_simulate_player_id = snapshot.get(
             "default_simulate_toss_player_id", "ind_bat_1"
         )
@@ -610,6 +616,12 @@ class FantasyEngine:
 
         idx = self._saved_roster_ids.index(out_player_id)
         self._saved_roster_ids[idx] = in_player_id
+        self._repo.set_saved_roster_ids(user_id, self._saved_roster_ids)
+        self._repo.set_captain(
+            user_id,
+            next((p.id for p in self._players.values() if p.is_captain), None),
+            next((p.id for p in self._players.values() if p.is_vice_captain), None),
+        )
 
         # Clear/mark pending proposal approved if matching
         if (
@@ -662,6 +674,7 @@ class FantasyEngine:
         if player is None:
             raise KeyError(f"Unknown player_id: {player_id}")
 
+        self._repo.update_player_status(player_id, new_status, reason)
         player.playing_xi_status = new_status
         player.injury_note = reason
         self._bump_state_version()
@@ -675,6 +688,7 @@ class FantasyEngine:
             self._match.toss_status = (
                 f"TOSS ALERT: {player.name} ({player.team}) marked {new_status.value}{detail}"
             )
+            self._repo.save_match(self._match)
             self._append_toss_feed(
                 severity=severity,
                 source="Toss Webhook",
@@ -1116,6 +1130,7 @@ class FantasyEngine:
                 team_credits_used=roster.total_credits_used,
             )
             user.wallet_balance = round(user.wallet_balance - contest.entry_fee, 2)
+            self._repo.save_user(user)
             contest.spots_filled += 1
             self._entries.append(entry)
             self._pending_booking = None
@@ -1185,6 +1200,7 @@ class FantasyEngine:
             message=message,
         )
         self._match.toss_feed.insert(0, item)
+        self._repo.save_match(self._match)
 
 
 # Module-level singleton used by FastAPI and agent tools
