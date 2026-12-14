@@ -202,6 +202,48 @@ export interface RagTrace {
   provider_used: string
   model_used: string
   fallbacks_tried: FallbackAttempt[]
+  // Cost & latency telemetry (optional: absent on older responses)
+  cache_hit?: boolean
+  cache_similarity?: number | null
+  complexity?: string | null
+  generation_tier?: string | null
+  latency_ms?: number | null
+  llm_calls?: number
+  input_tokens?: number
+  output_tokens?: number
+  cost_usd?: number
+}
+
+export type QueryComplexityLevel = 'SIMPLE' | 'COMPLEX' | 'UNSURE'
+
+export interface LLMCallRecord {
+  provider: string
+  model: string
+  tier: string
+  latency_ms: number
+  input_tokens: number
+  output_tokens: number
+  cost_usd: number
+  success: boolean
+  error: string | null
+}
+
+export interface MetricsResponse {
+  window_size: number
+  requests: number
+  cache_hits: number
+  cache_hit_rate: number
+  latency_p50_ms: number
+  latency_p95_ms: number
+  avg_cost_per_query_usd: number
+  total_cost_usd: number
+  total_input_tokens: number
+  total_output_tokens: number
+  llm_calls: number
+  failover_hops: number
+  model_mix: Record<string, number>
+  complexity_mix: Record<string, number>
+  pricing_note: string
 }
 
 export interface AppStateResponse {
