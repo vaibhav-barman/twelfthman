@@ -133,6 +133,20 @@ class Settings(BaseSettings):
     # Origin of the API when the SPA is served from elsewhere; added to the CSP connect-src.
     api_base_url: str | None = Field(default=None, alias="API_BASE_URL")
 
+    # Production polish (see docs/specs/production.md)
+    vector_store: Literal["memory", "qdrant"] = Field(default="memory", alias="VECTOR_STORE")
+    qdrant_url: str | None = Field(default=None, alias="QDRANT_URL")
+    qdrant_api_key: SecretStr | None = Field(default=None, alias="QDRANT_API_KEY")
+    qdrant_collection_prefix: str = Field(
+        default="twelfthman", alias="QDRANT_COLLECTION_PREFIX"
+    )
+
+    @model_validator(mode="after")
+    def _require_qdrant_url(self) -> "Settings":
+        if self.vector_store == "qdrant" and not (self.qdrant_url or "").strip():
+            raise ValueError("QDRANT_URL must be set when VECTOR_STORE=qdrant")
+        return self
+
     @model_validator(mode="after")
     def _reject_wildcard_cors_in_prod(self) -> "Settings":
         if self.app_env == "prod" and "*" in self.cors_origin_list:
