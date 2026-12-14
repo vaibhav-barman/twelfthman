@@ -114,3 +114,31 @@ describe('CopilotDrawer streaming UI', () => {
     expect(screen.getByRole('button', { name: /approve/i })).toBeTruthy()
   })
 })
+
+describe('CopilotDrawer bottom sheet', () => {
+  it('is a bottom sheet below md with a drag handle and 44px chips', () => {
+    render(
+      <CopilotDrawer
+        modeBadge="Read-Only Q&A Mode"
+        pendingProposal={null}
+        pendingBooking={null}
+        messages={[]}
+        llmHealth={null}
+        isSending={false}
+        isApproving={false}
+        bookingBusy={null}
+        onSendMessage={() => {}}
+        onApproveSwap={() => {}}
+        onConfirmBooking={() => {}}
+        onCancelBooking={() => {}}
+      />
+    )
+    const aside = screen.getByRole('complementary', { name: /co-pilot/i })
+    expect(aside.className).toContain('max-h-[85dvh]')
+    expect(aside.className).toContain('rounded-t-3xl')
+    expect(aside.className).toContain('md:rounded-3xl')
+    expect(screen.getByTestId('sheet-handle').className).toContain('md:hidden')
+    expect(screen.getByRole('button', { name: /safe backup batter/i }).className).toContain('min-h-11')
+    expect(screen.getByRole('button', { name: /send message/i }).className).toContain('min-w-11')
+  })
+})

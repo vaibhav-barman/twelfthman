@@ -82,3 +82,33 @@ describe('ChatWidget streaming', () => {
     await waitFor(() => expect(screen.getByText('Virat Kohli')).toBeTruthy())
   })
 })
+
+describe('ChatWidget mobile layout', () => {
+  it('is full-screen on phones with a 44px close button, floating at md+', () => {
+    open()
+    const dialog = screen.getByRole('dialog')
+    expect(dialog.className).toContain('inset-0')
+    expect(dialog.className).toContain('h-[100dvh]')
+    expect(dialog.className).toContain('md:inset-auto')
+    expect(dialog.className).not.toContain('sm:inset-auto')
+    const close = screen.getByRole('button', { name: /close chat/i })
+    expect(close.className).toContain('min-h-11')
+    expect(close.className).toContain('min-w-11')
+  })
+
+  it('treats widths below 768px as mobile (modal dialog)', () => {
+    const original = window.matchMedia
+    window.matchMedia = ((q: string) => ({
+      matches: q === '(max-width: 767px)',
+      media: q,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    })) as unknown as typeof window.matchMedia
+    try {
+      open()
+      expect(screen.getByRole('dialog').getAttribute('aria-modal')).toBe('true')
+    } finally {
+      window.matchMedia = original
+    }
+  })
+})

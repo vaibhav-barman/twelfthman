@@ -93,8 +93,13 @@ export function CopilotDrawer({
   return (
     <aside
       aria-label="AI Co-Pilot Drawer"
-      className="flex h-full min-h-[680px] flex-col gap-3 rounded-3xl border border-tm-line bg-white p-4 text-sm"
+      className="flex h-full max-h-[85dvh] min-h-[480px] w-full flex-col gap-3 overflow-y-auto rounded-t-3xl border border-tm-line bg-white p-4 text-sm md:max-h-none md:min-h-[680px] md:overflow-visible md:rounded-3xl"
     >
+      <div
+        data-testid="sheet-handle"
+        aria-hidden="true"
+        className="mx-auto -mt-1 h-1.5 w-10 shrink-0 rounded-full bg-tm-line md:hidden"
+      />
       <div className="border-b border-tm-line pb-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-xl font-extrabold tracking-tight">AI co-pilot</h2>
@@ -145,7 +150,7 @@ export function CopilotDrawer({
                 type="button"
                 disabled={isSending}
                 onClick={() => onSendMessage(chip)}
-                className="w-full rounded-xl border border-tm-line px-3.5 py-2 text-left text-[13px] font-medium leading-snug transition-colors hover:border-tm-accent hover:bg-tm-accent-soft disabled:cursor-not-allowed disabled:opacity-50"
+                className="w-full min-h-11 rounded-xl border border-tm-line px-3.5 py-2 text-left text-[13px] font-medium leading-snug transition-colors hover:border-tm-accent hover:bg-tm-accent-soft disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {chip}
               </button>
@@ -214,7 +219,7 @@ export function CopilotDrawer({
         <div ref={bottomRef} />
       </div>
 
-      <form onSubmit={handleSubmit} className="flex items-center gap-2">
+      <form onSubmit={handleSubmit} className="flex items-center gap-2 pb-safe-bottom md:pb-0">
         <label htmlFor="copilot-input" className="sr-only">
           Ask about rules, state eligibility, scoring, or request a swap
         </label>
@@ -232,7 +237,7 @@ export function CopilotDrawer({
           type="submit"
           disabled={isSending || !draft.trim()}
           aria-label="Send message"
-          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-tm-accent text-white transition-colors hover:bg-tm-accent-deep disabled:cursor-not-allowed disabled:opacity-40"
+          className="flex h-11 min-h-11 w-11 min-w-11 shrink-0 items-center justify-center rounded-full bg-tm-accent text-white transition-colors hover:bg-tm-accent-deep disabled:cursor-not-allowed disabled:opacity-40"
         >
           <ArrowUp className="h-5 w-5" aria-hidden="true" />
         </button>

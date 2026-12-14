@@ -49,7 +49,7 @@ interface Message {
   retry?: string
 }
 
-const MOBILE_QUERY = '(max-width: 639px)'
+const MOBILE_QUERY = '(max-width: 767px)'
 
 function useIsMobile(): boolean {
   const [mobile, setMobile] = useState(() => window.matchMedia(MOBILE_QUERY).matches)
@@ -331,7 +331,7 @@ export const ChatWidget = forwardRef<ChatWidgetHandle, { matchDay: MatchDay }>(
           onClick={openPanel}
           aria-expanded={isOpen}
           aria-haspopup="dialog"
-          className={`fixed bottom-4 right-4 z-40 flex h-14 items-center gap-2.5 rounded-full bg-tm-accent pl-4 pr-5 text-[15px] font-bold text-white shadow-[0_10px_30px_-8px_rgba(26,48,184,0.55)] transition-colors hover:bg-tm-accent-deep sm:bottom-6 sm:right-6 ${
+          className={`fixed bottom-4 right-4 z-40 flex h-14 min-h-11 items-center gap-2.5 rounded-full bg-tm-accent pl-4 pr-5 text-[15px] font-bold text-white shadow-[0_10px_30px_-8px_rgba(26,48,184,0.55)] transition-colors hover:bg-tm-accent-deep md:bottom-6 md:right-6 ${
             isOpen ? 'invisible' : ''
           }`}
         >
@@ -347,7 +347,7 @@ export const ChatWidget = forwardRef<ChatWidgetHandle, { matchDay: MatchDay }>(
             aria-labelledby="tm-chat-title"
             tabIndex={-1}
             onKeyDown={trapFocus}
-            className="chat-enter fixed inset-0 z-50 flex h-[100dvh] flex-col overflow-hidden bg-white outline-none sm:inset-auto sm:bottom-6 sm:right-6 sm:h-[min(640px,calc(100dvh-3rem))] sm:w-[392px] sm:rounded-3xl sm:border sm:border-tm-line sm:shadow-[0_24px_60px_-18px_rgba(14,21,48,0.35)]"
+            className="chat-enter fixed inset-0 z-50 flex h-[100dvh] flex-col overflow-hidden bg-white outline-none md:inset-auto md:bottom-6 md:right-6 md:h-[min(640px,calc(100dvh-3rem))] md:w-[392px] md:rounded-3xl md:border md:border-tm-line md:shadow-[0_24px_60px_-18px_rgba(14,21,48,0.35)]"
           >
             <header className="flex items-center gap-3 border-b border-tm-line px-4 py-3">
               <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-tm-accent text-white">
@@ -369,7 +369,7 @@ export const ChatWidget = forwardRef<ChatWidgetHandle, { matchDay: MatchDay }>(
                 type="button"
                 onClick={close}
                 aria-label="Close chat"
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-tm-muted transition-colors hover:bg-tm-mist hover:text-tm-ink"
+                className="flex h-11 w-11 min-h-11 min-w-11 shrink-0 items-center justify-center rounded-full text-tm-muted transition-colors hover:bg-tm-mist hover:text-tm-ink"
               >
                 <X className="h-5 w-5" aria-hidden="true" />
               </button>
@@ -410,7 +410,7 @@ export const ChatWidget = forwardRef<ChatWidgetHandle, { matchDay: MatchDay }>(
                         <button
                           type="button"
                           onClick={() => suggest(s)}
-                          className="w-full rounded-xl border border-tm-line px-3.5 py-2.5 text-left font-medium transition-colors hover:border-tm-accent hover:bg-tm-accent-soft"
+                          className="min-h-11 w-full rounded-xl border border-tm-line px-3.5 py-2.5 text-left font-medium transition-colors hover:border-tm-accent hover:bg-tm-accent-soft"
                         >
                           {s}
                         </button>
@@ -504,7 +504,7 @@ export const ChatWidget = forwardRef<ChatWidgetHandle, { matchDay: MatchDay }>(
               )}
             </div>
 
-            <div className="border-t border-tm-line px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2">
+            <div className="border-t border-tm-line px-3 pb-safe-bottom pt-2">
               {messages.length > 0 && (
                 <ul className="scroll-thin -mx-3 mb-2 flex gap-2 overflow-x-auto px-3 pb-1">
                   {SUGGESTIONS.map((s) => (
@@ -513,7 +513,7 @@ export const ChatWidget = forwardRef<ChatWidgetHandle, { matchDay: MatchDay }>(
                         type="button"
                         disabled={sending}
                         onClick={() => suggest(s)}
-                        className="rounded-full border border-tm-line px-3 py-1.5 text-xs font-medium transition-colors hover:border-tm-accent hover:bg-tm-accent-soft disabled:opacity-50"
+                        className="min-h-11 rounded-full border border-tm-line px-3 py-1.5 text-xs font-medium transition-colors hover:border-tm-accent hover:bg-tm-accent-soft disabled:opacity-50"
                       >
                         {s}
                       </button>
@@ -538,7 +538,7 @@ export const ChatWidget = forwardRef<ChatWidgetHandle, { matchDay: MatchDay }>(
                   type="submit"
                   disabled={sending || !draft.trim()}
                   aria-label="Send message"
-                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-tm-accent text-white transition-colors hover:bg-tm-accent-deep disabled:cursor-not-allowed disabled:opacity-40"
+                  className="flex h-11 w-11 min-h-11 min-w-11 shrink-0 items-center justify-center rounded-full bg-tm-accent text-white transition-colors hover:bg-tm-accent-deep disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   <ArrowUp className="h-5 w-5" aria-hidden="true" />
                 </button>
