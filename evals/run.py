@@ -11,13 +11,13 @@ import logging
 import subprocess
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from backend.agent_graph import TwelfthmanAgentGraph
 from backend.fantasy_engine import FantasyEngine
 from backend.llm_factory import LLMFactory
-from backend.agent_graph import TwelfthmanAgentGraph
 from backend.models import PlayingXIStatus
 from backend.rag_pipeline import HybridRagPipeline
 from backend.telemetry import MetricsStore, request_scope
@@ -396,7 +396,7 @@ def run_eval(
     if judge is not None and getattr(judge, "factory", None) is not None:
         providers["judge"] = _providers(judge.factory)
     meta = RunMetadata(
-        timestamp=datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ"),
+        timestamp=datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ"),
         git_sha=_git_sha(),
         mode=mode,  # type: ignore[arg-type]
         subset=subset,  # type: ignore[arg-type]

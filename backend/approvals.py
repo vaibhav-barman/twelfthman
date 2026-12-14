@@ -10,8 +10,8 @@ import hashlib
 import hmac
 import secrets
 import threading
-from datetime import datetime, timedelta, timezone
-from typing import Callable
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 
 from backend.config import get_settings
 from backend.models import ApprovalToken
@@ -29,7 +29,7 @@ _consumed: dict[str, datetime] = {}  # nonce -> expiry, pruned lazily
 
 
 def _utcnow() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 _clock: Callable[[], datetime] = _utcnow

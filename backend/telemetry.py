@@ -9,12 +9,13 @@ import threading
 import time
 import uuid
 from collections import deque
+from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any
 
 from backend.config import get_settings
 from backend.models import LLMCallRecord, MetricsResponse, RequestTelemetry
@@ -58,7 +59,7 @@ def estimate_cost(
 class RequestCollector:
     endpoint: str
     request_id: str = field(default_factory=lambda: uuid.uuid4().hex)
-    started_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+    started_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     llm_calls: list[LLMCallRecord] = field(default_factory=list)
     cache_hit: bool = False
     complexity: str | None = None

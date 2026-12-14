@@ -31,12 +31,13 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, StateGraph
 
 from backend.complexity import ComplexityRouter
+from backend.config import get_settings
 from backend.fantasy_engine import (
     ContestResolution,
     FantasyEngine,
-    engine as default_engine,
 )
-from backend.config import get_settings
+from backend.fantasy_engine import engine as default_engine
+from backend.llm_factory import AllProvidersFailedError, LLMFactory, get_llm_factory
 from backend.memory import (
     PreferenceStore,
     append_turn,
@@ -44,14 +45,12 @@ from backend.memory import (
     format_preferences,
     last_user_question,
 )
-from backend.llm_factory import AllProvidersFailedError, LLMFactory, get_llm_factory
 from backend.models import (
     BookingProposal,
     CaptainCandidate,
     CaptainPick,
     CaptainPickResult,
     ChatResponse,
-    StreamStepEvent,
     CitationItem,
     Contest,
     ContestEntry,
@@ -65,6 +64,7 @@ from backend.models import (
     RagTrace,
     RosterPlayerView,
     RosterState,
+    StreamStepEvent,
     SwapProposal,
     SwapRationale,
     UserProfile,
@@ -327,7 +327,7 @@ def fresh_turn_state() -> dict[str, Any]:
     return {k: (list(v) if isinstance(v, list) else v) for k, v in _PER_TURN_DEFAULTS.items()}
 
 
-def _memory_block(state: "AgentState") -> str:
+def _memory_block(state: AgentState) -> str:
     """Prompt text with stored preferences and the recent conversation (may be empty)."""
     parts: list[str] = []
     prefs = format_preferences(state.get("preferences"))
@@ -339,7 +339,7 @@ def _memory_block(state: "AgentState") -> str:
     return "\n".join(parts)
 
 
-def _retrieval_query(state: "AgentState", message: str) -> str:
+def _retrieval_query(state: AgentState, message: str) -> str:
     """Resolve a follow-up for retrieval by prefixing the previous user question."""
     prev = last_user_question(state.get("history"))
     return f"{prev} | follow-up: {message}" if prev else message

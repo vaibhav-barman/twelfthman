@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -104,7 +104,7 @@ def test_expired_token_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("APPROVAL_TOKEN_TTL_SECONDS", "5")
     reload_settings()
     try:
-        now = datetime(2030, 1, 1, tzinfo=timezone.utc)
+        now = datetime(2030, 1, 1, tzinfo=UTC)
         approvals.set_clock(lambda: now)
         t = mint_approval("swap", U, "p")
         assert t.expires_at == now + timedelta(seconds=5)

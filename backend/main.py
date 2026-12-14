@@ -30,39 +30,40 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
-from pydantic import ValidationError
-from fastapi.sse import EventSourceResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
+from fastapi.sse import EventSourceResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import ValidationError
 
 from backend.agent_graph import TwelfthmanAgentGraph, get_agent_graph
 from backend.approvals import ApprovalError, mint_approval
 from backend.auth import create_access_token, current_user
 from backend.compliance import compliance_config_response
 from backend.config import PROJECT_ROOT, get_settings
-from backend.fantasy_engine import FantasyEngine, engine as default_engine
+from backend.fantasy_engine import FantasyEngine
+from backend.fantasy_engine import engine as default_engine
 from backend.llm_factory import LLMFactory, get_llm_factory
 from backend.models import (
-    MetricsResponse,
-    AppStateResponse,
+    ActionErrorResponse,
     ApproveSwapRequest,
+    AppStateResponse,
     AuthUser,
     BaseModel,
     BookingActionResponse,
     BookingErrorCode,
     BookingResult,
     CancelBookingRequest,
-    ComplianceConfigResponse,
     ChatRequest,
     ChatResponse,
-    ActionErrorResponse,
+    ComplianceConfigResponse,
     ConfirmBookingRequest,
     ContestListResponse,
     DemoLoginRequest,
     ErrorResponse,
     IntentMode,
     LlmHealthResponse,
+    MetricsResponse,
     PlayingXIStatus,
     RagTrace,
     SwapErrorCode,

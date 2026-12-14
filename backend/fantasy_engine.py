@@ -8,13 +8,11 @@ counts, or constraint validity.
 
 from __future__ import annotations
 
-import copy
-import json
 import re
 import threading
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
 
@@ -22,8 +20,6 @@ from backend.approvals import ApprovalError  # noqa: F401  (re-exported for call
 from backend.compliance import ComplianceResult, check_age, check_region, get_compliance
 from backend.config import get_settings
 from backend.data.synthetic import SyntheticJsonRepository
-from backend.operator.adapter import OperatorAdapter
-from backend.operator.mock import MockOperator
 from backend.models import (
     ApprovalToken,
     AppStateResponse,
@@ -48,6 +44,8 @@ from backend.models import (
     TossFeedItem,
     UserProfile,
 )
+from backend.operator.adapter import OperatorAdapter
+from backend.operator.mock import MockOperator
 
 CREDIT_CAP: float = 100.0
 SQUAD_SIZE: int = 11
@@ -1265,7 +1263,7 @@ class FantasyEngine:
         source: str,
         message: str,
     ) -> None:
-        now_str = datetime.now(timezone.utc).strftime("%H:%M:%S UTC")
+        now_str = datetime.now(UTC).strftime("%H:%M:%S UTC")
         item = TossFeedItem(
             id=f"evt_{uuid.uuid4().hex[:6]}",
             timestamp=now_str,

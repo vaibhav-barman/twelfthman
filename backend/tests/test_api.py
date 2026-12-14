@@ -9,9 +9,8 @@ from langchain_core.messages import AIMessage
 from langchain_core.runnables import RunnableLambda
 from pydantic import BaseModel
 
-from backend.auth import create_access_token
-from backend.tests.auth_util import auth_headers, login
 from backend.agent_graph import TwelfthmanAgentGraph, heuristic_route_intent
+from backend.auth import create_access_token
 from backend.fantasy_engine import FantasyEngine
 from backend.llm_factory import LLMFactory, ProviderSpec
 from backend.main import create_app
@@ -22,6 +21,7 @@ from backend.models import (
     SubQueries,
 )
 from backend.rag_pipeline import HybridRagPipeline
+from backend.tests.auth_util import auth_headers, login
 
 
 class _ApiTestFakeModel:

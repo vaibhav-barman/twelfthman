@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from enum import Enum
 from datetime import date, datetime
+from enum import Enum
 from typing import Any, Literal
 
 from pydantic import BaseModel as _PydanticBase

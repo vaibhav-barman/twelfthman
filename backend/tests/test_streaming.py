@@ -5,13 +5,11 @@ from __future__ import annotations
 import json
 from typing import Any
 
-import pytest
 from fastapi.testclient import TestClient
 
-from backend.tests.auth_util import login
-from backend.fantasy_engine import FantasyEngine
 from backend.main import create_app
 from backend.telemetry import MetricsStore
+from backend.tests.auth_util import login
 from backend.tests.test_memory import Q1, Q2, SID_A, SWAP, _build, _prompts
 
 URL = "/api/v1/chat/stream"
