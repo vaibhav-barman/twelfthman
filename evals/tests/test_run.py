@@ -5,13 +5,10 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-import pytest
-
 import evals.run as run_mod
-from backend.tests.approval_util import swap_token
 from backend.llm_factory import LLMFactory
+from backend.tests.approval_util import swap_token
 from evals.run import main, run_eval
-from evals.scorecard import render, render_compare
 from evals.schema import (
     ActionCase,
     ActionExpect,
@@ -20,6 +17,7 @@ from evals.schema import (
     QACase,
     TossEvent,
 )
+from evals.scorecard import render, render_compare
 
 QA = QACase(
     id="t_qa",

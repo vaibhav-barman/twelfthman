@@ -14,7 +14,6 @@ from pydantic import BaseModel
 
 import evals.run as run_mod
 from backend.agent_graph import heuristic_route_intent
-from backend.tests.approval_util import swap_token
 from backend.llm_factory import LLMFactory, ProviderSpec
 from backend.models import (
     ChunkRelevanceScore,
@@ -24,9 +23,10 @@ from backend.models import (
     SubQueries,
 )
 from backend.semantic_cache import SemanticCache
+from backend.tests.approval_util import swap_token
 from evals import metrics, scorecard
 from evals.run import main, run_eval
-from evals.schema import ActionCase, CaseResult, EvalResult, QACase
+from evals.schema import CaseResult, EvalResult
 from evals.tests.test_run import QA, SWAP, _cases
 
 RESULTS = Path(run_mod.DEFAULT_OUT)

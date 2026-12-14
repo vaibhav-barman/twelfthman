@@ -43,7 +43,7 @@ class ComplianceChecker:
         self._allowlist = {c.upper() for c in config.get("allowlist", [])}
 
     @classmethod
-    def from_path(cls, path: Path | str) -> "ComplianceChecker":
+    def from_path(cls, path: Path | str) -> ComplianceChecker:
         return cls(json.loads(Path(path).read_text(encoding="utf-8")))
 
     def _rule(self, region_code: str) -> dict[str, Any] | None:

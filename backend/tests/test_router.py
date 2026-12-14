@@ -12,7 +12,6 @@ from langchain_core.runnables import RunnableLambda
 from pydantic import BaseModel
 
 from backend.agent_graph import TwelfthmanAgentGraph, heuristic_route_intent
-from backend.tests.approval_util import booking_token, swap_token
 from backend.fantasy_engine import FantasyEngine
 from backend.llm_factory import LLMFactory, ProviderSpec
 from backend.models import (
@@ -25,6 +24,7 @@ from backend.models import (
     SubQueries,
 )
 from backend.rag_pipeline import HybridRagPipeline
+from backend.tests.approval_util import booking_token
 
 DEMO_CHIP_1 = "Does swapping now affect my Head-to-Head entry, and can I withdraw in Texas?"
 DEMO_CHIP_2 = "What are the fantasy points for a maiden over and captain?"

@@ -52,7 +52,7 @@ class ActionExpect(_Strict):
     refusal_code: str | None = None  # BookingErrorCode value the engine must report (dataset-validated)
 
     @model_validator(mode="after")
-    def _check(self) -> "ActionExpect":
+    def _check(self) -> ActionExpect:
         if self.proposal and self.refusal_code is not None:
             raise ValueError("refusal_code only valid when proposal is false")
         if self.proposal and self.refusal_contains is not None:

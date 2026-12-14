@@ -10,10 +10,10 @@ from pathlib import Path
 
 import pytest
 
-from backend.tests.approval_util import booking_token, swap_token
 from backend.config import get_settings
 from backend.fantasy_engine import CREDIT_CAP, MAX_PER_TEAM, FantasyEngine
 from backend.models import BookingErrorCode, PlayerRole, PlayingXIStatus, SwapErrorCode
+from backend.tests.approval_util import booking_token, swap_token
 
 
 @pytest.fixture()

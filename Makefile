@@ -1,9 +1,15 @@
 PY ?= .venv/bin/python
 
-.PHONY: test eval eval-offline calibrate openapi types
+.PHONY: test lint typecheck eval eval-offline calibrate openapi types
 
 test:
 	$(PY) -m pytest backend/tests evals/tests -q
+
+lint:
+	$(PY) -m ruff check .
+
+typecheck:
+	$(PY) -m mypy
 
 # Live: real providers for system under test + judge. By hand only, never CI.
 eval:

@@ -11,13 +11,13 @@ import logging
 import subprocess
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from backend.agent_graph import TwelfthmanAgentGraph
 from backend.fantasy_engine import FantasyEngine
 from backend.llm_factory import LLMFactory
-from backend.agent_graph import TwelfthmanAgentGraph
 from backend.models import PlayingXIStatus
 from backend.rag_pipeline import HybridRagPipeline
 from backend.telemetry import MetricsStore, request_scope
@@ -357,46 +357,46 @@ def run_eval(
                      graph=graph, rag=rag, judge=judge,
                      store=store, repeat_store=repeat_store, repeat=repeat)
         )
-    for case in action_cases:
+    for acase in action_cases:
         engine = FantasyEngine()
         try:
-            for ev in case.setup:
+            for ev in acase.setup:
                 engine.apply_toss_status_update(ev.player_id, PlayingXIStatus(ev.status), ev.reason)
-            if case.user_setup is not None:
+            if acase.user_setup is not None:
                 user = engine.get_user("usr_901")
-                for field, value in case.user_setup.model_dump(exclude_none=True).items():
+                for field, value in acase.user_setup.model_dump(exclude_none=True).items():
                     setattr(user, field, value)
             graph = TwelfthmanAgentGraph(
                 fantasy_engine=engine, rag_pipeline=rag, llm_factory=factory
             )
         except Exception as exc:
-            results.append(CaseResult(case_id=case.id, suite="actions", latency_ms=0.0,
+            results.append(CaseResult(case_id=acase.id, suite="actions", latency_ms=0.0,
                                       error=f"setup {type(exc).__name__}: {exc}"[:500]))
             continue
         results.append(
-            _run_one(case=case, suite="actions", message=case.message, engine=engine,
+            _run_one(case=acase, suite="actions", message=acase.message, engine=engine,
                      graph=graph, rag=rag, judge=None, store=store)
         )
 
-    for case in mt_cases:
+    for mcase in mt_cases:
         engine = FantasyEngine()
         try:
-            for ev in case.setup:
+            for ev in mcase.setup:
                 engine.apply_toss_status_update(ev.player_id, PlayingXIStatus(ev.status), ev.reason)
             graph = TwelfthmanAgentGraph(
                 fantasy_engine=engine, rag_pipeline=rag, llm_factory=factory
             )
         except Exception as exc:
-            results.append(CaseResult(case_id=case.id, suite="multiturn", latency_ms=0.0,
+            results.append(CaseResult(case_id=mcase.id, suite="multiturn", latency_ms=0.0,
                                       error=f"setup {type(exc).__name__}: {exc}"[:500]))
             continue
-        results.append(_run_multiturn(case=case, engine=engine, graph=graph, store=store))
+        results.append(_run_multiturn(case=mcase, engine=engine, graph=graph, store=store))
 
     providers: dict[str, object] = {"sut": _providers(factory)}
     if judge is not None and getattr(judge, "factory", None) is not None:
         providers["judge"] = _providers(judge.factory)
     meta = RunMetadata(
-        timestamp=datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ"),
+        timestamp=datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ"),
         git_sha=_git_sha(),
         mode=mode,  # type: ignore[arg-type]
         subset=subset,  # type: ignore[arg-type]
