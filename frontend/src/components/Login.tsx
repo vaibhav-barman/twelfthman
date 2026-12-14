@@ -3,8 +3,8 @@ import { login } from '../api'
 import { Mark } from '../landing/Mark'
 
 const USERS = [
-  { id: 'usr_901', blurb: 'Default demo user. Full match-day flow.' },
-  { id: 'usr_902', blurb: 'Massachusetts, age 20 — shows the age rules.' },
+  { id: 'usr_901', blurb: 'Aarav, Texas, age 27 (adult). Full match-day flow: booking and swaps.' },
+  { id: 'usr_902', blurb: 'Maya, Massachusetts, age 20. Shows the age rules (MA requires 21).' },
 ]
 
 interface LoginProps {
