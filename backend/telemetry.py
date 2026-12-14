@@ -158,7 +158,10 @@ def reset_metrics_store() -> None:
 
 
 @contextmanager
-def request_scope(endpoint: str) -> Iterator[RequestCollector]:
+def request_scope(
+    endpoint: str, store: MetricsStore | None = None
+) -> Iterator[RequestCollector]:
+    """Collect LLM calls for one request; record into `store` (default: the singleton)."""
     collector = RequestCollector(endpoint=endpoint)
     token = _current.set(collector)
     start = time.perf_counter()
@@ -183,7 +186,7 @@ def request_scope(endpoint: str) -> Iterator[RequestCollector]:
             failover_hops=sum(1 for c in calls if not c.success),
         )
         try:
-            get_metrics_store().record(telemetry)
+            (store if store is not None else get_metrics_store()).record(telemetry)
             telemetry_logger.info(telemetry.model_dump_json())
         except Exception:  # telemetry must never break a request
             logging.getLogger("twelfthman.llm_factory").exception("telemetry failed")

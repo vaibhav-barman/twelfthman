@@ -186,6 +186,21 @@ def test_metrics_endpoint_uses_injected_store() -> None:
     assert data["window_size"] == 5
 
 
+def test_injected_store_receives_request_records() -> None:
+    client, _log, eng, graph = _build()
+    store = MetricsStore(window=50)
+    app = create_app(
+        fantasy_engine=eng, llm_factory=graph._llm, agent_graph=graph, metrics_store=store
+    )
+    injected = TestClient(app)
+    _chat(injected, "What is the salary cap?")
+    _chat(injected, "What is the salary cap?")
+    data = injected.get("/api/v1/metrics").json()
+    assert data["requests"] == 2
+    assert data["cache_hits"] == 1
+    assert store.snapshot().requests == 2
+
+
 def test_complexity_and_generation_tier_on_miss() -> None:
     client, log, _, _ = _build()
     simple = _chat(client, SIMPLE_Q)
