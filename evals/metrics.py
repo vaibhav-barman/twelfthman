@@ -44,6 +44,8 @@ def node_for(mode: str, subtype: str, message: str) -> str:
         return "action_booking_proposal" if subtype == "CONTEST_BOOKING" else "action_proposal"
     if _is_contest_listing_question(message):
         return "read_only_contest_listing"
+    if subtype == "CAPTAIN_PICK":
+        return "read_only_captain_pick"
     if subtype == "PLAYER_ADVISORY":
         return "read_only_player_advisory"
     return "read_only_policy_rag"

@@ -36,6 +36,9 @@ from backend.fantasy_engine import (
 from backend.llm_factory import AllProvidersFailedError, LLMFactory, get_llm_factory
 from backend.models import (
     BookingProposal,
+    CaptainCandidate,
+    CaptainPick,
+    CaptainPickResult,
     ChatResponse,
     CitationItem,
     Contest,
@@ -75,11 +78,13 @@ class ReadOnlyEngineView:
         "_query_players",
         "_list_contests",
         "_list_entries",
+        "_rank_captains",
         "_engine_ref",
     )
 
     def __init__(self, target_engine: FantasyEngine) -> None:
         self._engine_ref = target_engine
+        self._rank_captains = target_engine.rank_captain_candidates
         self._read_roster = target_engine.get_roster_state
         self._read_user = target_engine.get_user
         self._read_match = target_engine.get_match
@@ -97,6 +102,10 @@ class ReadOnlyEngineView:
 
     def list_entries(self, user_id: str) -> list[ContestEntry]:
         return self._list_entries(user_id)
+
+    def rank_captain_candidates(self, user_id: str, limit: int = 5) -> list[CaptainCandidate]:
+        """Deterministic C/VC candidates from the saved XI (CONFIRMED only, pure)."""
+        return self._rank_captains(user_id, limit=limit)
 
     def get_roster_state(self, user_id: str) -> RosterState:
         return self._read_roster(user_id)
@@ -255,6 +264,7 @@ class AgentState(TypedDict, total=False):
     answer: str
     proposal: SwapProposal | None
     booking_proposal: BookingProposal | None
+    captain_pick: CaptainPickResult | None
     sub_queries: list[str]
     citations: list[CitationItem]
     provider_used: str
@@ -339,6 +349,27 @@ _COMPLIANCE_TOPIC_RE = re.compile(
 )
 
 
+_CAPTAIN_TOPIC_RE = re.compile(
+    r"\b(?:captain\w*|vice[- ]?captain\w*|vc|c\s*(?:and|&|/|\+)\s*vc)\b", re.IGNORECASE
+)
+_CAPTAIN_CUE_RE = re.compile(
+    r"\b(?:who|which|best|top|good|pick|choose|select|set|make|name|recommend|suggest|"
+    r"should|want|use|go\s+with)\b",
+    re.IGNORECASE,
+)
+_CAPTAIN_RULES_RE = re.compile(
+    r"\b(?:points?|multipliers?|scor\w+|rules?|worth|double[sd]?|\dx|1\.5x)\b", re.IGNORECASE
+)
+
+
+def _is_captain_question(message: str) -> bool:
+    return bool(
+        _CAPTAIN_TOPIC_RE.search(message)
+        and _CAPTAIN_CUE_RE.search(message)
+        and not _CAPTAIN_RULES_RE.search(message)
+    )
+
+
 def _is_booking_command(message: str) -> bool:
     text = message.replace("\u2019", "'")
     if _HOW_TO_RE.search(text):
@@ -388,6 +419,14 @@ def heuristic_route_intent(message: str) -> IntentClassification:
             intent_subtype=IntentSubtype.CONTEST_BOOKING,
             rationale="Heuristic router matched an explicit contest booking command.",
             contest_hint=text,
+        )
+
+    if _is_captain_question(text):
+        return IntentClassification(
+            mode=IntentMode.READ_ONLY_QA,
+            intent_subtype=IntentSubtype.CAPTAIN_PICK,
+            rationale="Heuristic router detected a captain / vice-captain advice question.",
+            target_player_hint=None,
         )
 
     if _PLAYER_ADVISORY_RE.search(text):
@@ -579,6 +618,9 @@ class TwelfthmanAgentGraph:
                 "   - IMPORTANT: Questions ABOUT swapping rules (e.g., 'Does swapping now affect my Head-to-Head entry?') "
                 "are ALWAYS `READ_ONLY_QA` (`POLICY_RAG`).\n"
                 "   - Asking 'Who is a safe backup batter under 9.0 credits?' is `READ_ONLY_QA` (`PLAYER_ADVISORY`).\n"
+                "   - Asking who to captain or vice-captain (e.g., 'Who should I captain?', 'Best vice-captain pick?', "
+                "'Pick my C and VC') is `READ_ONLY_QA` (`CAPTAIN_PICK`). Setting the captain is never "
+                "performed here, so even 'Set X as captain' is `READ_ONLY_QA` (`CAPTAIN_PICK`).\n"
                 "2. `ACTION_PROPOSAL` (`ROSTER_SWAP`): ONLY when the user explicitly commands or requests "
                 "swapping/replacing a player in their saved fantasy roster (e.g., 'Swap out my injured batter for the top recommended replacement').\n"
                 "3. `ACTION_PROPOSAL` (`CONTEST_BOOKING`): ONLY when the user commands booking, entering, joining "
@@ -744,6 +786,115 @@ class TwelfthmanAgentGraph:
                     "model_used": "none",
                     "fallbacks_tried": fallbacks,
                 }
+
+        def read_only_captain_pick_node(state: AgentState) -> AgentState:
+            """Path A-4: C/VC advice. The engine ranks; the LLM may only choose among candidates."""
+            user_id = state.get("user_id", "usr_901")
+            message = state.get("message", "")
+            fallbacks = list(state.get("fallbacks_tried", []))
+
+            candidates = ro_view.rank_captain_candidates(user_id, limit=5)
+            sub_query_desc = (
+                "Read-only captain ranking: saved XI, status=CONFIRMED, "
+                "score=venue_avg+recent_form_avg"
+            )
+            advice_note = (
+                "This is advice only. TWELFTHMAN cannot set your captain or vice-captain; "
+                "make that change in your fantasy app."
+            )
+            if len(candidates) < 2:
+                return {
+                    "complexity": None,
+                    "generation_tier": None,
+                    "answer": (
+                        "Fewer than two CONFIRMED players in your saved XI are available to "
+                        f"captain right now. {advice_note}"
+                    ),
+                    "proposal": None,
+                    "captain_pick": None,
+                    "sub_queries": [sub_query_desc],
+                    "citations": [],
+                    "provider_used": "deterministic-engine",
+                    "model_used": "python-constraint-solver",
+                    "fallbacks_tried": fallbacks,
+                }
+
+            table = "\n".join(
+                f"- {c.player_id}: {c.name} ({c.team}, {c.role.value}) | {c.reason}"
+                for c in candidates
+            )
+            by_id = {c.player_id: c for c in candidates}
+            decision = complexity_router.classify(message)
+
+            captain, vice = candidates[0], candidates[1]
+            rationale = (
+                f"{captain.name} leads your confirmed XI on {captain.score:.1f} combined "
+                f"(venue avg + recent form); {vice.name} is next on {vice.score:.1f}."
+            )
+            provider = "deterministic-engine"
+            model = "python-constraint-solver"
+            try:
+                res = llm.invoke_structured(
+                    [
+                        SystemMessage(
+                            content=(
+                                "You are TWELFTHMAN in Read-Only Advisory Mode. Choose a captain and a "
+                                "vice-captain ONLY from the candidate ids below (two different ids). "
+                                "Write a one-sentence rationale using only numbers shown in the table."
+                            )
+                        ),
+                        HumanMessage(
+                            content=f"User Question: {message}\n\nCandidates:\n{table}"
+                        ),
+                    ],
+                    CaptainPick,
+                    tier=decision.tier,
+                )
+                fallbacks.extend(res.fallbacks_tried)
+                pick = res.output
+                if (
+                    pick.captain_id in by_id
+                    and pick.vice_captain_id in by_id
+                    and pick.captain_id != pick.vice_captain_id
+                    and numbers_are_grounded(pick.rationale, table)
+                ):
+                    captain, vice = by_id[pick.captain_id], by_id[pick.vice_captain_id]
+                    if pick.rationale.strip():
+                        rationale = pick.rationale.strip()
+                    else:
+                        rationale = (
+                            f"{captain.name} ({captain.score:.1f} combined) as captain and "
+                            f"{vice.name} ({vice.score:.1f} combined) as vice-captain."
+                        )
+                    provider, model = res.provider_used, res.model_used
+                else:
+                    logger.warning("Rejected invalid captain pick from LLM; using top 2.")
+            except AllProvidersFailedError as exc:
+                fallbacks.extend(exc.fallbacks_tried)
+
+            result = CaptainPickResult(
+                captain=captain,
+                vice_captain=vice,
+                candidates=candidates,
+                rationale=rationale,
+                provider_used=provider,
+            )
+            answer = (
+                f"Captain: {captain.name} ({captain.team}). "
+                f"Vice-captain: {vice.name} ({vice.team}). {rationale} {advice_note}"
+            )
+            return {
+                "complexity": decision.level.value,
+                "generation_tier": decision.tier,
+                "answer": answer,
+                "proposal": None,
+                "captain_pick": result,
+                "sub_queries": [sub_query_desc],
+                "citations": [],
+                "provider_used": provider,
+                "model_used": model,
+                "fallbacks_tried": fallbacks,
+            }
 
         def action_proposal_node(state: AgentState) -> AgentState:
             """Path B: Deterministic replacement check + Pending Swap Proposal Card.
@@ -1151,6 +1302,7 @@ class TwelfthmanAgentGraph:
                 "answer": cached.answer,
                 "proposal": None,
                 "booking_proposal": None,
+                "captain_pick": cached.captain_pick,
                 "sub_queries": list(cached.rag_trace.sub_queries),
                 "citations": list(cached.rag_trace.citations),
                 "provider_used": cached.rag_trace.provider_used,
@@ -1165,6 +1317,7 @@ class TwelfthmanAgentGraph:
             "read_only_policy_rag",
             "read_only_player_advisory",
             "read_only_contest_listing",
+            "read_only_captain_pick",
             "__end__",
         ]:
             if state.get("cache_hit"):
@@ -1172,6 +1325,8 @@ class TwelfthmanAgentGraph:
             subtype = state.get("intent_subtype", IntentSubtype.POLICY_RAG)
             if _is_contest_listing_question(state.get("message", "")):
                 return "read_only_contest_listing"
+            if subtype == IntentSubtype.CAPTAIN_PICK:
+                return "read_only_captain_pick"
             if subtype == IntentSubtype.PLAYER_ADVISORY:
                 return "read_only_player_advisory"
             return "read_only_policy_rag"
@@ -1199,6 +1354,7 @@ class TwelfthmanAgentGraph:
         builder.add_node("semantic_cache_lookup", semantic_cache_lookup_node)
         builder.add_node("read_only_policy_rag", read_only_policy_rag_node)
         builder.add_node("read_only_player_advisory", read_only_player_advisory_node)
+        builder.add_node("read_only_captain_pick", read_only_captain_pick_node)
         builder.add_node("action_proposal", action_proposal_node)
         builder.add_node("read_only_contest_listing", read_only_contest_listing_node)
         builder.add_node("action_booking_proposal", action_booking_proposal_node)
@@ -1220,6 +1376,7 @@ class TwelfthmanAgentGraph:
                 "read_only_policy_rag": "read_only_policy_rag",
                 "read_only_player_advisory": "read_only_player_advisory",
                 "read_only_contest_listing": "read_only_contest_listing",
+                "read_only_captain_pick": "read_only_captain_pick",
                 END: END,
             },
         )
@@ -1227,6 +1384,7 @@ class TwelfthmanAgentGraph:
         builder.add_edge("read_only_player_advisory", END)
         builder.add_edge("action_proposal", END)
         builder.add_edge("read_only_contest_listing", END)
+        builder.add_edge("read_only_captain_pick", END)
         builder.add_edge("action_booking_proposal", END)
         return builder.compile()
 
@@ -1289,6 +1447,7 @@ class TwelfthmanAgentGraph:
             mode_badge=badge,
             proposal=proposal,
             booking_proposal=booking_proposal,
+            captain_pick=final.get("captain_pick"),
             rag_trace=trace,
             roster_mutated=False,
         )
