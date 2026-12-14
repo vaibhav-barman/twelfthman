@@ -39,7 +39,7 @@ from pydantic import BaseModel
 
 from backend.agent_graph import TwelfthmanAgentGraph, get_agent_graph
 from backend.approvals import ApprovalError, mint_approval
-from backend.auth import create_access_token, current_user, require_admin
+from backend.auth import create_access_token, current_user
 from backend.compliance import compliance_config_response
 from backend.config import PROJECT_ROOT, get_settings
 from backend.fantasy_engine import FantasyEngine, engine as default_engine
@@ -466,10 +466,13 @@ def create_app(
             yield event
 
     @api.post("/reset", response_model=AppStateResponse)
-    def reset_demo(admin: AuthUser = Depends(require_admin)) -> AppStateResponse:
+    def reset_demo(caller: AuthUser = Depends(current_user)) -> AppStateResponse:
+        # Admins always; plain users only in demo mode (the UI has no admin login).
+        if caller.role != "admin" and not get_settings().demo_admin_login_allowed:
+            raise HTTPException(status_code=403, detail="Admin role required")
         _get_graph().clear_memory()
         eng.reset_state()
-        return eng.get_app_state(admin.user_id)
+        return eng.get_app_state(caller.user_id)
 
     @api.get("/metrics", response_model=MetricsResponse)
     def metrics(_user: AuthUser = Depends(current_user)) -> MetricsResponse:

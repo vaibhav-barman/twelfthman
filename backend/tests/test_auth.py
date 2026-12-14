@@ -143,10 +143,18 @@ def test_valid_token_works() -> None:
     assert resp.status_code == 200 and resp.json()["user"]["id"] == B
 
 
-def test_reset_is_admin_only() -> None:
+def test_reset_allows_user_in_demo_mode_and_admin() -> None:
+    client = _client()
+    assert client.post("/api/v1/reset", headers=auth_headers(client, A)).status_code == 200
+    assert client.post("/api/v1/reset", headers=auth_headers(client, A, "admin")).status_code == 200
+
+
+def test_reset_user_forbidden_in_prod_admin_allowed(monkeypatch) -> None:
+    _set_env(monkeypatch, APP_ENV="prod", JWT_SECRET=FAKE_JWT_SECRET)
     client = _client()
     assert client.post("/api/v1/reset", headers=auth_headers(client, A)).status_code == 403
-    assert client.post("/api/v1/reset", headers=auth_headers(client, A, "admin")).status_code == 200
+    admin = {"Authorization": f"Bearer {create_access_token(A, 'admin').access_token}"}
+    assert client.post("/api/v1/reset", headers=admin).status_code == 200
 
 
 def test_reset_restores_both_users() -> None:
