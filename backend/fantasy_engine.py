@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Literal
 
 from backend.approvals import ApprovalError  # noqa: F401  (re-exported for callers)
+from backend.compliance import ComplianceResult, check_age, check_region, get_compliance
 from backend.config import get_settings
 from backend.data.synthetic import SyntheticJsonRepository
 from backend.operator.adapter import OperatorAdapter
@@ -67,8 +68,9 @@ ROLE_ORDER: list[PlayerRole] = [
 ]
 
 
-# Paid contests are disabled here (see policies/us_state_compliance.md; Ontario is paused).
-RESTRICTED_STATES: frozenset[str] = frozenset({"WA", "ID", "MT", "NV", "ON"})
+# Region and age rules live in backend/compliance.json (see backend/compliance.py).
+# Kept as a derived alias of the configured denylist for existing importers.
+RESTRICTED_STATES: frozenset[str] = frozenset(get_compliance()._denylist)
 
 
 @dataclass
@@ -1003,6 +1005,8 @@ class FantasyEngine:
             ]
 
         paid = contest.entry_fee > 0
+        region = check_region(user.state, paid=paid)
+        age_gate = check_age(user.age, user.state) if paid else ComplianceResult(True)
         not_needed = "Not required for free contests."
         entered = sum(1 for e in self._operator.list_entries(user_id) if e.contest_id == contest.id)
         shortfall = round(contest.entry_fee - user.wallet_balance, 2)
@@ -1027,11 +1031,18 @@ class FantasyEngine:
                 "Full KYC verification is required for paid contests.",
             ),
             check(
-                BookingErrorCode.STATE_RESTRICTED.value,
+                (region.error_code or BookingErrorCode.STATE_RESTRICTED).value,
                 "Location eligible",
-                not paid or user.state not in RESTRICTED_STATES,
+                region.allowed,
                 f"Paid contests are allowed in {user.state}." if paid else not_needed,
-                f"Paid contests are not available in {user.state}.",
+                region.message,
+            ),
+            check(
+                BookingErrorCode.UNDERAGE.value,
+                "Age eligible",
+                age_gate.allowed,
+                "Age requirement met." if paid else not_needed,
+                age_gate.message,
             ),
             check(
                 BookingErrorCode.CONTEST_FULL.value,
