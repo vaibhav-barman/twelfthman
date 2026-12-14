@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import time
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
 from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Generic, Literal, TypeVar
@@ -25,7 +26,13 @@ from langchain_core.runnables import Runnable, RunnableLambda
 from pydantic import BaseModel, ValidationError
 
 from backend.config import Settings, get_settings
-from backend.models import FallbackAttempt, LlmHealthResponse, ProviderHealthItem
+from backend.models import (
+    FallbackAttempt,
+    LLMCallRecord,
+    LlmHealthResponse,
+    ProviderHealthItem,
+)
+from backend.telemetry import estimate_cost, record_llm_call
 
 # Shared pool so a timed-out (hung) call never blocks failover; the abandoned
 # worker thread finishes in the background.
@@ -142,6 +149,17 @@ def _extract_text_and_validate(response: Any) -> str:
     return text
 
 
+def _usage_tokens(message: Any) -> tuple[int, int]:
+    """Read (input_tokens, output_tokens) from an AIMessage's usage_metadata."""
+    usage = getattr(message, "usage_metadata", None)
+    if not isinstance(usage, dict):
+        return 0, 0
+    try:
+        return int(usage.get("input_tokens") or 0), int(usage.get("output_tokens") or 0)
+    except (TypeError, ValueError):
+        return 0, 0
+
+
 def _validate_structured(response: Any, schema: type[BaseModel]) -> BaseModel:
     """Strictly verify structured output conforms to the Pydantic schema."""
     if response is None:
@@ -231,7 +249,7 @@ def _build_nvidia_model(
             schema: type[BaseModel],
             **kwargs: Any,
         ) -> Runnable:
-            _ = kwargs
+            include_raw = bool(kwargs.get("include_raw", False))
             json_schema = json.dumps(schema.model_json_schema())
             instruction = SystemMessage(
                 content=(
@@ -240,12 +258,19 @@ def _build_nvidia_model(
                 )
             )
 
-            def _run(payload: Any) -> BaseModel:
+            def _run(payload: Any) -> Any:
                 msgs = list(payload) if isinstance(payload, list) else [payload]
                 response = self.invoke([instruction, *msgs])
-                text = _extract_text_and_validate(response)
-                data = _extract_json_object(text)
-                return schema.model_validate(data)
+                if not include_raw:
+                    text = _extract_text_and_validate(response)
+                    data = _extract_json_object(text)
+                    return schema.model_validate(data)
+                try:
+                    text = _extract_text_and_validate(response)
+                    parsed = schema.model_validate(_extract_json_object(text))
+                    return {"raw": response, "parsed": parsed, "parsing_error": None}
+                except Exception as exc:  # surfaced by the factory, which fails over
+                    return {"raw": response, "parsed": None, "parsing_error": exc}
 
             return RunnableLambda(_run)
 
@@ -438,16 +463,45 @@ class LLMFactory:
             # CRITICAL REQUIREMENT: Apply `.with_structured_output(schema)` to EACH
             # model BEFORE chaining with `.with_fallbacks(...)`.
             if schema is not None:
-                target_runnable = base_model.with_structured_output(schema)
+                # include_raw=True exposes the AIMessage (usage_metadata) for token
+                # accounting; models that reject the kwarg fall back to plain parsing.
+                try:
+                    target_runnable = base_model.with_structured_output(
+                        schema, include_raw=True
+                    )
+                    raw_mode = True
+                except TypeError:
+                    target_runnable = base_model.with_structured_output(schema)
+                    raw_mode = False
             else:
                 target_runnable = base_model
+                raw_mode = False
 
             def _make_step(
                 provider_name: str,
                 model_name: str,
                 runnable: Runnable,
+                raw_mode: bool,
             ) -> Runnable:
                 def _invoke_with_guardrails(payload: Any) -> Any:
+                    started = time.perf_counter()
+                    in_tok = out_tok = 0
+
+                    def _record(success: bool, error: str | None) -> None:
+                        record_llm_call(
+                            LLMCallRecord(
+                                provider=provider_name,
+                                model=model_name,
+                                tier=tier,
+                                latency_ms=(time.perf_counter() - started) * 1000,
+                                input_tokens=in_tok,
+                                output_tokens=out_tok,
+                                cost_usd=estimate_cost(model_name, in_tok, out_tok),
+                                success=success,
+                                error=error,
+                            )
+                        )
+
                     try:
                         future = _LLM_EXECUTOR.submit(runnable.invoke, payload)
                         try:
@@ -460,6 +514,16 @@ class LLMFactory:
                                 f"Provider {provider_name} ({model_name}) timed out after {self._timeout}s"
                             ) from exc
 
+                        message = raw
+                        if raw_mode and isinstance(raw, dict) and "raw" in raw:
+                            message = raw.get("raw")
+                            in_tok, out_tok = _usage_tokens(message)
+                            if raw.get("parsing_error") is not None:
+                                raise raw["parsing_error"]
+                            raw = raw.get("parsed")
+                        elif schema is None:
+                            in_tok, out_tok = _usage_tokens(raw)
+
                         if schema is not None:
                             validated = _validate_structured(raw, schema)
                         else:
@@ -467,6 +531,7 @@ class LLMFactory:
 
                         call_state["provider_used"] = provider_name
                         call_state["model_used"] = model_name
+                        _record(True, None)
                         return validated
                     except Exception as exc:
                         short_err = f"{type(exc).__name__}: {str(exc)[:220]}"
@@ -476,6 +541,7 @@ class LLMFactory:
                             model_name,
                             short_err,
                         )
+                        _record(False, short_err)
                         call_state["fallbacks_tried"].append(
                             FallbackAttempt(
                                 provider=provider_name,
@@ -488,7 +554,7 @@ class LLMFactory:
                 return RunnableLambda(_invoke_with_guardrails)
 
             wrapped_runnables.append(
-                _make_step(spec.name, chosen_model_id, target_runnable)
+                _make_step(spec.name, chosen_model_id, target_runnable, raw_mode)
             )
 
         primary = wrapped_runnables[0]
