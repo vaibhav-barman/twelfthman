@@ -27,6 +27,10 @@ from pydantic import BaseModel, ValidationError
 from backend.config import Settings, get_settings
 from backend.models import FallbackAttempt, LlmHealthResponse, ProviderHealthItem
 
+# Shared pool so a timed-out (hung) call never blocks failover; the abandoned
+# worker thread finishes in the background.
+_LLM_EXECUTOR = ThreadPoolExecutor(max_workers=16, thread_name_prefix="tm-llm")
+
 logger = logging.getLogger("twelfthman.llm_factory")
 
 T = TypeVar("T")
@@ -217,7 +221,7 @@ def _build_nvidia_model(
 ) -> Runnable:
     from langchain_nvidia_ai_endpoints import ChatNVIDIA
 
-    _ = (timeout, max_retries)  # Enforced in wrapper executor for ChatNVIDIA
+    _ = (timeout, max_retries)  # ChatNVIDIA's timeout only governs 202 polling; the shared executor enforces the request timeout
 
     class _NvidiaStructuredCompatibleChat(ChatNVIDIA):
         """ChatNVIDIA subclass supporting modern NIM reasoning models without legacy guided_json."""
@@ -434,14 +438,16 @@ class LLMFactory:
             ) -> Runnable:
                 def _invoke_with_guardrails(payload: Any) -> Any:
                     try:
-                        with ThreadPoolExecutor(max_workers=1) as pool:
-                            future = pool.submit(runnable.invoke, payload)
-                            try:
-                                raw = future.result(timeout=self._timeout + 1.5)
-                            except FuturesTimeoutError as exc:
-                                raise TimeoutError(
-                                    f"Provider {provider_name} ({model_name}) timed out after {self._timeout}s"
-                                ) from exc
+                        future = _LLM_EXECUTOR.submit(runnable.invoke, payload)
+                        try:
+                            raw = future.result(timeout=self._timeout + 1.5)
+                        except FuturesTimeoutError as exc:
+                            # Abandon the hung call (cancel is a no-op if running);
+                            # do not wait for it so failover proceeds immediately.
+                            future.cancel()
+                            raise TimeoutError(
+                                f"Provider {provider_name} ({model_name}) timed out after {self._timeout}s"
+                            ) from exc
 
                         if schema is not None:
                             validated = _validate_structured(raw, schema)
