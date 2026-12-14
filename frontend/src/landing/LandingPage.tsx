@@ -5,6 +5,8 @@ import type { Contest, ContestEntry } from '../types'
 import { ChatWidget, type ChatWidgetHandle } from './ChatWidget'
 import { FieldPlot } from './FieldPlot'
 import { bookingPrompt, countdown, feeLabel, money } from './format'
+import { AgeGate } from '../components/AgeGate'
+import { ComplianceFooter, useComplianceConfig } from '../components/ComplianceFooter'
 import { Mark } from './Mark'
 import { useMatchDay, type MatchDaySnapshot } from './useMatchDay'
 
@@ -106,6 +108,7 @@ function ContestRow({
 }
 
 export function LandingPage() {
+  const compliance = useComplianceConfig()
   const matchDay = useMatchDay()
   const { snapshot, loading, error, refresh, apply } = matchDay
   const chat = useRef<ChatWidgetHandle>(null)
@@ -133,6 +136,11 @@ export function LandingPage() {
   }
 
   return (
+    <AgeGate
+      minAge={compliance?.default_min_age}
+      helplineLabel={compliance?.responsible_gaming.helpline_label}
+      helplineUrl={compliance?.responsible_gaming.helpline_url}
+    >
     <div className="min-h-screen">
       <a
         href="#main"
@@ -424,14 +432,11 @@ export function LandingPage() {
 
       <footer className="border-t border-tm-line">
         <div className="mx-auto max-w-6xl px-5 pb-28 pt-10 text-sm text-tm-muted sm:px-8">
-          <p className="max-w-[70ch]">
+          <p className="mb-2 max-w-[70ch]">
             Demo only. All match data, contests and policies are synthetic. Not legal, tax or
             financial advice.
           </p>
-          <p className="mt-2 max-w-[70ch]">
-            18+ only. Play responsibly: paid contests carry a risk of losing money, so only enter
-            what you can afford to lose.
-          </p>
+          <ComplianceFooter config={compliance} />
           <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-2">
             <span className="font-bold text-tm-ink">Twelfthman</span>
             <a href="/dashboard" className="hover:text-tm-ink">
@@ -452,5 +457,6 @@ export function LandingPage() {
 
       <ChatWidget ref={chat} matchDay={matchDay} />
     </div>
+    </AgeGate>
   )
 }
