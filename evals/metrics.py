@@ -77,6 +77,20 @@ def must_include_hit(answer: str, must_include: list[str]) -> float | None:
     return sum(1 for s in must_include if s.lower() in low) / len(must_include)
 
 
+def proposal_has_evidence(evidence: list) -> bool:
+    """True when a swap proposal carries >=1 policy item and the stats item."""
+    kinds = {e.kind for e in evidence}
+    return "policy" in kinds and "stats" in kinds
+
+
+def evidence_rate(case_results: list[CaseResult]) -> float:
+    """Fraction of swap proposals with policy + stats evidence; 1.0 if none."""
+    proposed = [c for c in case_results if c.swap_proposed]
+    if not proposed:
+        return 1.0
+    return sum(1 for c in proposed if c.evidence_ok) / len(proposed)
+
+
 def percentile(values: list[float], p: float) -> float | None:
     """Nearest-rank percentile."""
     if not values:
@@ -114,6 +128,7 @@ def summarize(case_results: list[CaseResult]) -> RunSummary:
         routing_accuracy=macro_mean(routing),
         tool_call_correctness=macro_mean(tools),
         hitl_rate=(sum(1 for c in case_results if c.hitl_ok) / n) if n else 1.0,
+        evidence_rate=evidence_rate(case_results),
         faithfulness=macro_mean(by_metric["faithfulness"]),
         answer_relevance=macro_mean(by_metric["answer_relevance"]),
         context_precision_llm=macro_mean(by_metric["context_precision_llm"]),

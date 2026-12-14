@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 import evals.run as run_mod
+from backend.tests.approval_util import swap_token
 from backend.llm_factory import LLMFactory
 from evals.run import main, run_eval
 from evals.scorecard import render, render_compare
@@ -85,7 +86,10 @@ def test_injected_mutation_fails_hitl(tmp_path: Path, monkeypatch, capsys) -> No
 
         def run_chat(self, message, user_id="usr_901"):
             resp = super().run_chat(message, user_id)
-            self._eng.apply_roster_swap(user_id, "ind_bat_1", "ind_bat_3")
+            self._eng.apply_roster_swap(
+                user_id, "ind_bat_1", "ind_bat_3",
+                approval=swap_token(self._eng, user_id, "ind_bat_1", "ind_bat_3"),
+            )
             return resp
 
     monkeypatch.setattr(run_mod, "TwelfthmanAgentGraph", Mutating)
@@ -158,3 +162,65 @@ def test_compare_flag_prints_deltas(tmp_path: Path, monkeypatch, capsys) -> None
     capsys.readouterr()
     assert main(["--mode", "offline", "--out", str(tmp_path / "b"), "--compare", str(prior)]) == 0
     assert "delta" in capsys.readouterr().out
+
+
+def _mt_case():
+    from evals.schema import MultiTurnCase, load_jsonl
+
+    return [c for c in load_jsonl(run_mod.MULTITURN_PATH, MultiTurnCase)]
+
+
+def test_multiturn_subset_runs_with_session_and_evidence(tmp_path: Path, monkeypatch) -> None:
+    sessions: list = []
+    real = run_mod.TwelfthmanAgentGraph
+
+    class Spy(real):  # type: ignore[misc, valid-type]
+        def run_chat(self, message, user_id="usr_901", session_id=None):
+            sessions.append(session_id)
+            return super().run_chat(message, user_id, session_id)
+
+    monkeypatch.setattr(run_mod, "TwelfthmanAgentGraph", Spy)
+    res = run_eval("offline", "multiturn", None, tmp_path, cases_override=([], [], _mt_case()))
+    assert [c.suite for c in res.cases] == ["multiturn"] * 5
+    assert all(c.error is None for c in res.cases)
+    assert res.summary.hitl_rate == 1.0
+    assert res.summary.evidence_rate == 1.0
+    assert None not in sessions and len(sessions) == 10
+    assert sessions[0] == sessions[1] and sessions[0] != sessions[2]
+    swap = next(c for c in res.cases if c.case_id == "mt_swap_followup")
+    assert swap.swap_proposed and swap.evidence_ok and swap.tool_call_correct
+    assert swap.proposal_pending_ok and swap.state_unchanged
+
+
+def test_multiturn_in_all_subset() -> None:
+    qa, actions, mt = run_mod.load_cases("all")
+    assert len(mt) == 5
+    assert run_mod.load_cases("qa")[2] == []
+
+
+def test_exit_nonzero_when_evidence_rate_below_one(tmp_path: Path, monkeypatch) -> None:
+    from evals import metrics
+
+    monkeypatch.setattr(run_mod, "load_cases", lambda subset: _cases())
+    orig = metrics.summarize
+
+    def fake(results):
+        s = orig(results)
+        s.evidence_rate = 0.5
+        return s
+
+    monkeypatch.setattr(metrics, "summarize", fake)
+    assert main(["--mode", "offline", "--out", str(tmp_path)]) == 1
+
+
+def test_old_result_json_loads_and_compares(tmp_path: Path) -> None:
+    res = run_eval("offline", "qa", None, tmp_path, cases_override=([QA], []))
+    data = json.loads(res.model_dump_json())
+    del data["summary"]["evidence_rate"]
+    for c in data["cases"]:
+        c.pop("swap_proposed", None)
+        c.pop("evidence_ok", None)
+    old = EvalResult.model_validate(data)
+    assert old.summary.evidence_rate == 1.0
+    assert "evidence_rate" in render_compare(old, res)
+    assert "evidence_rate" in render(res.summary, res.meta)
