@@ -85,6 +85,7 @@ def create_app(
     fantasy_engine: FantasyEngine | None = None,
     llm_factory: LLMFactory | None = None,
     agent_graph: TwelfthmanAgentGraph | None = None,
+    static_dir: Path | None = None,
 ) -> FastAPI:
     """App factory allowing clean dependency injection in tests and production."""
     settings = get_settings()
@@ -339,7 +340,7 @@ def create_app(
         return {"status": "ok", "service": settings.project_name}
 
     # Serve production frontend build when running inside Docker or bundled mode
-    dist_dir = PROJECT_ROOT / "frontend" / "dist"
+    dist_dir = static_dir if static_dir is not None else PROJECT_ROOT / "frontend" / "dist"
     if (dist_dir / "index.html").exists():
         assets_dir = dist_dir / "assets"
         if assets_dir.exists():
@@ -347,8 +348,12 @@ def create_app(
 
         @app.get("/{full_path:path}")
         def serve_spa(full_path: str):
-            candidate = dist_dir / full_path
-            if full_path and candidate.is_file():
+            candidate = (dist_dir / full_path).resolve()
+            if (
+                full_path
+                and candidate.is_relative_to(dist_dir.resolve())
+                and candidate.is_file()
+            ):
                 return FileResponse(str(candidate))
             return FileResponse(str(dist_dir / "index.html"))
 
