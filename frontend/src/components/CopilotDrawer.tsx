@@ -2,14 +2,18 @@ import { useEffect, useRef, useState } from 'react'
 import { ArrowUp, Lock, ShieldAlert } from 'lucide-react'
 import type {
   BookingProposal,
+  CaptainPickResult,
   ChatMessage,
   LlmHealthResponse,
   ModeBadge,
+  StreamStepEvent,
   SwapProposal,
 } from '../types'
 import { BookingConfirmCard } from '../landing/BookingConfirmCard'
 import { RichText } from '../landing/RichText'
 import { GroundingTrace } from './GroundingTrace'
+import { CaptainPickCard } from './CaptainPickCard'
+import { StepIndicator } from './StepIndicator'
 import { SwapProposalCard } from './SwapProposalCard'
 
 export const DEMO_CHIPS = [
@@ -19,13 +23,20 @@ export const DEMO_CHIPS = [
   'Swap out my injured batter for the top recommended replacement',
 ] as const
 
+export type DrawerMessage = ChatMessage & {
+  isError?: boolean
+  captain_pick?: CaptainPickResult | null
+}
+
 interface CopilotDrawerProps {
   modeBadge: ModeBadge
   pendingProposal: SwapProposal | null
   pendingBooking: BookingProposal | null
-  messages: (ChatMessage & { isError?: boolean })[]
+  messages: DrawerMessage[]
   llmHealth: LlmHealthResponse | null
   isSending: boolean
+  steps?: StreamStepEvent[]
+  currentStep?: StreamStepEvent | null
   isApproving: boolean
   bookingBusy: 'confirm' | 'cancel' | null
   onSendMessage: (message: string) => void
@@ -41,6 +52,8 @@ export function CopilotDrawer({
   messages,
   llmHealth,
   isSending,
+  steps = [],
+  currentStep = null,
   isApproving,
   bookingBusy,
   onSendMessage,
@@ -168,6 +181,12 @@ export function CopilotDrawer({
                 <div className="whitespace-pre-wrap break-words">{msg.text}</div>
               )}
 
+              {msg.role === 'assistant' && msg.captain_pick && (
+                <div className="mt-2">
+                  <CaptainPickCard pick={msg.captain_pick} />
+                </div>
+              )}
+
               {msg.role === 'assistant' && msg.rag_trace && (
                 <GroundingTrace trace={msg.rag_trace} />
               )}
@@ -177,10 +196,7 @@ export function CopilotDrawer({
         ))}
 
         {isSending && (
-          <p className="flex items-center gap-2 text-tm-muted" role="status">
-            <span className="h-2 w-2 animate-pulse rounded-full bg-tm-accent" />
-            Working on it…
-          </p>
+          <StepIndicator steps={steps} currentStep={currentStep} loading />
         )}
 
         {pendingBooking && !isSending && (

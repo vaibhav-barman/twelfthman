@@ -10,7 +10,10 @@ import {
 } from 'react'
 import { ArrowUp, CheckCircle2, RotateCcw, X } from 'lucide-react'
 import { ApiError, api, isUnreachable } from '../api'
-import type { BookingProposal, RagTrace } from '../types'
+import type { BookingProposal, CaptainPickResult, RagTrace } from '../types'
+import { CaptainPickCard } from '../components/CaptainPickCard'
+import { StepIndicator } from '../components/StepIndicator'
+import { useChatStream } from '../useChatStream'
 import { BookingConfirmCard, type CardStatus } from './BookingConfirmCard'
 import { Mark } from './Mark'
 import { RichText } from './RichText'
@@ -37,6 +40,7 @@ interface Message {
   tone?: 'success' | 'error' | 'info'
   trace?: RagTrace
   booking?: BookingProposal
+  captain?: CaptainPickResult
   /** performance.now() when a booking card arrived, to judge whether later state is newer. */
   receivedAt?: number
   /** True when the reply staged a roster swap, which is approved on the dashboard. */
@@ -77,6 +81,10 @@ export const ChatWidget = forwardRef<ChatWidgetHandle, { matchDay: MatchDay }>(
     const [cardErrors, setCardErrors] = useState<Record<string, string>>({})
     const [busy, setBusy] = useState<{ id: string; action: 'confirm' | 'cancel' } | null>(null)
     const [focusRequest, setFocusRequest] = useState(0)
+    const stream = useChatStream()
+    const streamError = stream.error
+    // The user message behind the request in flight, used to offer a retry on failure.
+    const inFlightText = useRef<string | null>(null)
 
     const nextId = useRef(0)
     // Bumped on reset so that replies to earlier requests are dropped.
@@ -108,13 +116,18 @@ export const ChatWidget = forwardRef<ChatWidgetHandle, { matchDay: MatchDay }>(
         setDraft('')
         push({ role: 'user', text })
         try {
-          const res = await api.sendChat(text)
+          inFlightText.current = text
+          const res = await stream.send(text)
           if (started !== epoch.current) return
+          // null: failed (reported through stream.error) or superseded.
+          if (!res) return
+          inFlightText.current = null
           push({
             role: 'assistant',
             text: res.answer,
             trace: res.rag_trace,
             booking: res.booking_proposal ?? undefined,
+            captain: res.captain_pick ?? undefined,
             receivedAt: performance.now(),
             swapStaged: Boolean(res.proposal),
           })
@@ -129,8 +142,21 @@ export const ChatWidget = forwardRef<ChatWidgetHandle, { matchDay: MatchDay }>(
           }
         }
       },
-      [push, refresh],
+      [push, refresh, stream.send],
     )
+
+    useEffect(() => {
+      const retry = inFlightText.current
+      if (!streamError || retry === null) return
+      inFlightText.current = null
+      const unreachable = /failed to fetch|networkerror|load failed/i.test(streamError)
+      push({
+        role: 'system',
+        tone: 'error',
+        text: unreachable ? UNREACHABLE_MESSAGE : streamError,
+        retry,
+      })
+    }, [streamError, push])
 
     const act = async (proposalId: string, action: 'confirm' | 'cancel') => {
       if (busyRef.current) return
@@ -199,6 +225,7 @@ export const ChatWidget = forwardRef<ChatWidgetHandle, { matchDay: MatchDay }>(
         },
         reset: () => {
           epoch.current += 1
+          inFlightText.current = null
           sendingRef.current = false
           busyRef.current = false
           setSending(false)
@@ -458,6 +485,7 @@ export const ChatWidget = forwardRef<ChatWidgetHandle, { matchDay: MatchDay }>(
                         onCancel={() => void act(pid, 'cancel')}
                       />
                     )}
+                    {m.captain && <CaptainPickCard pick={m.captain} />}
                     {m.swapStaged && (
                       <p className="rounded-xl bg-tm-mist px-3.5 py-2.5">
                         This swap is waiting for your approval.{' '}
@@ -472,10 +500,7 @@ export const ChatWidget = forwardRef<ChatWidgetHandle, { matchDay: MatchDay }>(
               })}
 
               {sending && (
-                <p className="flex items-center gap-2 text-tm-muted" role="status">
-                  <span className="h-2 w-2 animate-pulse rounded-full bg-tm-accent" />
-                  Working on it…
-                </p>
+                <StepIndicator steps={stream.steps} currentStep={stream.currentStep} loading />
               )}
             </div>
 
