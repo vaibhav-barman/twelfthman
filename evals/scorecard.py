@@ -18,6 +18,12 @@ ROWS: list[tuple[str, str, str]] = [
     ("context_recall_llm", "context_recall_llm", "pct"),
     ("latency_p50_ms", "latency_p50", "ms"),
     ("latency_p95_ms", "latency_p95", "ms"),
+    ("avg_cost_per_case_usd", "avg_cost/case", "usd"),
+    ("total_input_tokens", "tokens_in", "int"),
+    ("total_output_tokens", "tokens_out", "int"),
+    ("avg_llm_calls_per_case", "avg_llm_calls/case", "float"),
+    ("repeat_cache_hit_rate", "repeat_cache_hit", "pct"),
+    ("repeat_latency_p50_ms", "repeat_latency_p50", "ms"),
 ]
 
 
@@ -28,6 +34,10 @@ def _fmt(value: float | int | None, kind: str) -> str:
         return f"{value * 100:.1f}%"
     if kind == "ms":
         return f"{value:.0f} ms"
+    if kind == "usd":
+        return f"${value:.4f}"
+    if kind == "float":
+        return f"{value:.2f}"
     return str(int(value))
 
 
@@ -41,6 +51,10 @@ def _delta(old: float | None, new: float | None, kind: str) -> str:
         return f"{sign}{mag * 100:.1f} pp"
     if kind == "ms":
         return f"{sign}{mag:.0f} ms"
+    if kind == "usd":
+        return f"{sign}${mag:.4f}"
+    if kind == "float":
+        return f"{sign}{mag:.2f}"
     return f"{sign}{int(mag)}"
 
 
