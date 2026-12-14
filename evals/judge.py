@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
+from typing import Any
 
 from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel, Field
@@ -80,7 +81,7 @@ class Judge:
         answer: str,
         reference: str = "",
     ) -> JudgeVerdict:
-        base = {"metric": metric, "prompt_version": self.prompt_version}
+        base: dict[str, Any] = {"metric": metric, "prompt_version": self.prompt_version}
         try:
             prompt = self.templates[metric].format(
                 question=question,

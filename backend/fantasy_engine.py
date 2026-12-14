@@ -969,7 +969,7 @@ class FantasyEngine:
             if not candidates:
                 return ContestResolution("NOT_FOUND")
 
-        return ContestResolution("MATCHED", candidates, selector)
+        return ContestResolution("MATCHED", candidates, selector)  # type: ignore[arg-type]
 
     @staticmethod
     def _is_contest_word(word: str) -> bool:

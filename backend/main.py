@@ -26,7 +26,7 @@ import hmac
 import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
@@ -86,17 +86,17 @@ logging.basicConfig(
 logger = logging.getLogger("twelfthman.api")
 
 
-def _error(model: type[BaseModel], description: str) -> dict:
+def _error(model: type[BaseModel], description: str) -> dict[str, Any]:
     return {"model": model, "description": description}
 
 
 # Shared documented error responses. Plain `HTTPException(detail="...")` bodies are
 # ErrorResponse; the proposal/booking routes raise `detail={error_code, message}`, which
 # the frontend reads, so those are documented truthfully as ActionErrorResponse.
-R401 = {401: _error(ErrorResponse, "Missing, invalid or expired bearer token")}
-R403_ADMIN = {403: _error(ErrorResponse, "Admin role required")}
-R429 = {429: _error(ErrorResponse, "Rate limit exceeded; see Retry-After")}
-R_ACTION = {
+R401: dict[int | str, dict[str, Any]] = {401: _error(ErrorResponse, "Missing, invalid or expired bearer token")}
+R403_ADMIN: dict[int | str, dict[str, Any]] = {403: _error(ErrorResponse, "Admin role required")}
+R429: dict[int | str, dict[str, Any]] = {429: _error(ErrorResponse, "Rate limit exceeded; see Retry-After")}
+R_ACTION: dict[int | str, dict[str, Any]] = {
     400: _error(ActionErrorResponse, "The action failed engine validation"),
     403: _error(ActionErrorResponse, "The proposal belongs to another user or approval was rejected"),
     404: _error(ActionErrorResponse, "No pending proposal for this user"),
