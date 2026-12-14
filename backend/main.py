@@ -1,6 +1,11 @@
 """TWELFTHMAN FastAPI Microservice (/api/v1).
 
 Exposes:
+Auth: every route except health, compliance config, demo-login, the signed toss webhook and the
+SPA needs `Authorization: Bearer <jwt>`; `/reset` needs the admin role. The user id comes from the
+token only (any `user_id` in a body or query is ignored).
+
+  - POST /api/v1/auth/demo-login: Exchange a demo user id for a bearer token
   - GET  /api/v1/state          : User, match info, saved XI, contests, and pending proposals
   - GET  /api/v1/contests       : Contest catalogue, user entries, and wallet balance
   - POST /api/v1/confirm-booking: Human-in-the-Loop confirmation; the only way to enter a contest
@@ -16,12 +21,16 @@ Exposes:
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
 
-from fastapi import APIRouter, FastAPI, HTTPException, Query
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
+from pydantic import ValidationError
 from fastapi.sse import EventSourceResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
@@ -30,6 +39,7 @@ from pydantic import BaseModel
 
 from backend.agent_graph import TwelfthmanAgentGraph, get_agent_graph
 from backend.approvals import ApprovalError, mint_approval
+from backend.auth import create_access_token, current_user, require_admin
 from backend.compliance import compliance_config_response
 from backend.config import PROJECT_ROOT, get_settings
 from backend.fantasy_engine import FantasyEngine, engine as default_engine
@@ -38,6 +48,7 @@ from backend.models import (
     MetricsResponse,
     AppStateResponse,
     ApproveSwapRequest,
+    AuthUser,
     BookingActionResponse,
     BookingErrorCode,
     BookingResult,
@@ -47,6 +58,7 @@ from backend.models import (
     ChatResponse,
     ConfirmBookingRequest,
     ContestListResponse,
+    DemoLoginRequest,
     IntentMode,
     LlmHealthResponse,
     PlayingXIStatus,
@@ -54,6 +66,7 @@ from backend.models import (
     SwapErrorCode,
     SwapProposal,
     SwapResult,
+    TokenResponse,
     TossWebhookRequest,
 )
 from backend.rag_pipeline import get_rag_pipeline
@@ -79,6 +92,7 @@ class TossEventResponse(BaseModel):
     proposal: SwapProposal | None = None
     rag_trace: RagTrace | None = None
     state: AppStateResponse
+    staged_for: list[str] = []
 
 
 class ApproveSwapResponse(BaseModel):
@@ -136,10 +150,17 @@ def create_app(
 
     api = APIRouter(prefix="/api/v1")
 
-    def _handle_toss_event(payload: TossWebhookRequest) -> TossEventResponse:
-        """Shared internal event handler invoked by BOTH /webhooks/toss and /simulate-toss."""
+    def _handle_toss_event(
+        payload: TossWebhookRequest, *, user_id: str | None
+    ) -> TossEventResponse:
+        """Shared internal event handler invoked by BOTH /webhooks/toss and /simulate-toss.
+
+        The status change is shared match data. Proposals are staged only for the affected
+        users: the calling user for /simulate-toss (`user_id` set), every user whose saved
+        XI holds the player for the signed webhook (`user_id` None).
+        """
         try:
-            player, affects_roster = eng.apply_toss_status_update(
+            player, _ = eng.apply_toss_status_update(
                 player_id=payload.player_id,
                 new_status=payload.status,
                 reason=payload.reason,
@@ -151,17 +172,22 @@ def create_app(
             eng.get_match().toss_feed[0].id if eng.get_match().toss_feed else "evt_toss"
         )
 
-        # Trigger Path B ONLY when a saved-roster player becomes INJURED or NOT IN PLAYING XI
-        should_trigger_path_b = affects_roster and payload.status in (
-            PlayingXIStatus.INJURED,
-            PlayingXIStatus.NOT_IN_PLAYING_XI,
-        )
+        holders = eng.users_with_player(player.id)
+        affected = [u for u in holders if user_id is None or u == user_id]
 
-        if should_trigger_path_b:
-            graph_resp = _get_graph().run_toss_webhook_proposal(
-                player_id=player.id,
-                user_id=payload.user_id,
-            )
+        # Path B triggers only when a saved-roster player becomes INJURED or NOT IN PLAYING XI
+        staged: dict[str, ChatResponse] = {}
+        if payload.status in (PlayingXIStatus.INJURED, PlayingXIStatus.NOT_IN_PLAYING_XI):
+            for uid in affected:
+                staged[uid] = _get_graph().run_toss_webhook_proposal(
+                    player_id=player.id, user_id=uid
+                )
+
+        # The response is shaped for one viewer: the caller, or (webhook) the first staged user.
+        viewer = user_id or next(iter(staged), None) or settings.default_user_id
+        state = eng.get_app_state(viewer)
+        graph_resp = staged.get(viewer)
+        if graph_resp is not None:
             return TossEventResponse(
                 event_id=latest_event_id,
                 affected_saved_roster=True,
@@ -173,13 +199,13 @@ def create_app(
                 answer=graph_resp.answer,
                 proposal=graph_resp.proposal,
                 rag_trace=graph_resp.rag_trace,
-                state=eng.get_app_state(payload.user_id),
+                state=state,
+                staged_for=list(staged),
             )
 
-        state = eng.get_app_state(payload.user_id)
         return TossEventResponse(
             event_id=latest_event_id,
-            affected_saved_roster=affects_roster,
+            affected_saved_roster=bool(affected),
             player_id=player.id,
             player_name=player.name,
             new_status=payload.status,
@@ -192,26 +218,99 @@ def create_app(
             proposal=state.pending_proposal,
             rag_trace=None,
             state=state,
+            staged_for=list(staged),
         )
 
+    def _owned_pending(
+        user_id: str, proposal_id: str | None, kind: Literal["swap", "booking"]
+    ) -> None:
+        """Ownership gate for approve/confirm/cancel.
+
+        403 when the id exists under another user, 404 PROPOSAL_NOT_FOUND when nothing is
+        pending for this user, 409 when the user's own pending proposal has a different id.
+        """
+        if proposal_id is not None:
+            owner = eng.find_pending_owner(proposal_id)
+            if owner is not None and owner != user_id:
+                raise HTTPException(
+                    status_code=403,
+                    detail={
+                        "error_code": "PROPOSAL_FORBIDDEN",
+                        "message": "This proposal belongs to another user.",
+                    },
+                )
+        pending = (
+            eng.get_pending_proposal(user_id)
+            if kind == "swap"
+            else eng.get_pending_booking(user_id)
+        )
+        if pending is None:
+            raise HTTPException(
+                status_code=404,
+                detail={
+                    "error_code": "PROPOSAL_NOT_FOUND",
+                    "message": "There is no pending proposal for you.",
+                },
+            )
+        if proposal_id is not None and pending.proposal_id != proposal_id:
+            code = (
+                SwapErrorCode.NO_PENDING_PROPOSAL.value
+                if kind == "swap"
+                else BookingErrorCode.NO_PENDING_BOOKING.value
+            )
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "error_code": code,
+                    "message": f"Proposal '{proposal_id}' is no longer active.",
+                },
+            )
+
+    @api.post("/auth/demo-login", response_model=TokenResponse)
+    def demo_login(payload: DemoLoginRequest) -> TokenResponse:
+        if payload.role == "admin" and not get_settings().demo_admin_login_allowed:
+            raise HTTPException(status_code=403, detail="Admin demo login is disabled")
+        return create_access_token(payload.user_id, payload.role)
+
     @api.get("/state", response_model=AppStateResponse)
-    def get_state(user_id: str = Query(default=settings.default_user_id)) -> AppStateResponse:
+    def get_state(user: AuthUser = Depends(current_user)) -> AppStateResponse:
         try:
-            return eng.get_app_state(user_id)
+            return eng.get_app_state(user.user_id)
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     @api.post("/webhooks/toss", response_model=TossEventResponse)
-    def toss_webhook(payload: TossWebhookRequest) -> TossEventResponse:
-        with request_scope("/webhooks/toss", store=metrics_store):
-            return _handle_toss_event(payload)
+    async def toss_webhook(request: Request) -> TossEventResponse:
+        """Signed toss feed: `X-TwelfthMan-Signature: sha256=<hmac of the raw body>`."""
+        raw = await request.body()  # the signature covers the raw bytes, before any parsing
+        secret = get_settings().effective_webhook_secret()
+        if secret is None:
+            if get_settings().is_prod:
+                raise HTTPException(status_code=503, detail="Toss webhook is disabled")
+            logger.warning("WEBHOOK_SECRET is not set; accepting an unsigned toss webhook")
+        else:
+            header = request.headers.get("X-TwelfthMan-Signature", "")
+            expected = "sha256=" + hmac.new(secret.encode(), raw, hashlib.sha256).hexdigest()
+            if not hmac.compare_digest(header.encode(), expected.encode()):
+                raise HTTPException(status_code=401, detail="Invalid webhook signature")
+        try:
+            payload = TossWebhookRequest.model_validate_json(raw)
+        except ValidationError as exc:
+            raise HTTPException(status_code=422, detail=exc.errors(include_url=False, include_context=False, include_input=False)) from exc
+
+        def run() -> TossEventResponse:
+            with request_scope("/webhooks/toss", store=metrics_store):
+                return _handle_toss_event(payload, user_id=None)
+
+        return await run_in_threadpool(run)
 
     @api.post("/simulate-toss", response_model=TossEventResponse)
-    def simulate_toss(
-        user_id: str = Query(default=settings.default_user_id),
-    ) -> TossEventResponse:
-        """Flip star batter in saved XI to INJURED using the exact same webhook handler."""
-        roster = eng.get_roster_state(user_id)
+    def simulate_toss(user: AuthUser = Depends(current_user)) -> TossEventResponse:
+        """Flip star batter in the caller's saved XI to INJURED using the same event handler."""
+        try:
+            roster = eng.get_roster_state(user.user_id)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
         target_id = eng.default_simulate_player_id
         if not any(p.id == target_id for p in roster.players):
             # If user already swapped out the default star batter, pick another confirmed batter
@@ -225,50 +324,39 @@ def create_app(
             player_id=target_id,
             status=PlayingXIStatus.INJURED,
             reason="Ruled out at the toss — right hamstring tightness during warm-ups",
-            user_id=user_id,
         )
         with request_scope("/simulate-toss", store=metrics_store):
-            return _handle_toss_event(payload)
+            return _handle_toss_event(payload, user_id=user.user_id)
 
     @api.post("/approve-swap", response_model=ApproveSwapResponse)
     def approve_swap(
         payload: ApproveSwapRequest | None = None,
+        user: AuthUser = Depends(current_user),
     ) -> ApproveSwapResponse:
-        req = payload or ApproveSwapRequest(user_id=settings.default_user_id)
+        req = payload or ApproveSwapRequest()
+        uid = user.user_id
         out_id = req.out_player_id
         in_id = req.in_player_id
 
+        if req.proposal_id is not None:
+            _owned_pending(uid, req.proposal_id, "swap")
         if not out_id or not in_id:
-            pending = eng.pending_proposal
-            if pending is None:
-                raise HTTPException(
-                    status_code=400,
-                    detail={
-                        "error_code": SwapErrorCode.NO_PENDING_PROPOSAL.value,
-                        "message": "There is no pending swap proposal to approve.",
-                    },
-                )
-            if req.proposal_id and req.proposal_id != pending.proposal_id:
-                raise HTTPException(
-                    status_code=409,
-                    detail={
-                        "error_code": SwapErrorCode.NO_PENDING_PROPOSAL.value,
-                        "message": f"Proposal '{req.proposal_id}' is no longer active.",
-                    },
-                )
+            _owned_pending(uid, req.proposal_id, "swap")
+            pending = eng.get_pending_proposal(uid)
+            assert pending is not None
             out_id = pending.out_player.id
             in_id = pending.in_player.id
 
         try:
-            approval = mint_approval(
-                "swap", req.user_id, eng.swap_proposal_id(out_id, in_id)
-            )
-            result = eng.apply_roster_swap(req.user_id, out_id, in_id, approval=approval)
+            approval = mint_approval("swap", uid, eng.swap_proposal_id(uid, out_id, in_id))
+            result = eng.apply_roster_swap(uid, out_id, in_id, approval=approval)
         except ApprovalError as exc:
             raise HTTPException(
                 status_code=403,
                 detail={"error_code": "APPROVAL_REJECTED", "message": str(exc)},
             ) from exc
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
         if not result.success:
             raise HTTPException(
                 status_code=400,
@@ -282,18 +370,16 @@ def create_app(
             success=True,
             confirmation_message=result.confirmation_message or "Swap confirmed.",
             swap_result=result,
-            state=eng.get_app_state(req.user_id),
+            state=eng.get_app_state(uid),
         )
 
     @api.get("/contests", response_model=ContestListResponse)
-    def list_contests(
-        user_id: str = Query(default=settings.default_user_id),
-    ) -> ContestListResponse:
+    def list_contests(user: AuthUser = Depends(current_user)) -> ContestListResponse:
         try:
             return ContestListResponse(
                 contests=eng.list_contests(),
-                entries=eng.list_entries(user_id),
-                wallet_balance=eng.get_user(user_id).wallet_balance,
+                entries=eng.list_entries(user.user_id),
+                wallet_balance=eng.get_user(user.user_id).wallet_balance,
             )
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -306,7 +392,7 @@ def create_app(
                 status_code = 404
             elif (
                 result.error_code == BookingErrorCode.NO_PENDING_BOOKING
-                and eng.pending_booking is not None
+                and eng.get_pending_booking(user_id) is not None
             ):
                 status_code = 409  # a newer booking replaced the one being acted on
             raise HTTPException(
@@ -323,18 +409,20 @@ def create_app(
         )
 
     @api.post("/confirm-booking", response_model=BookingActionResponse)
-    def confirm_booking(payload: ConfirmBookingRequest) -> BookingActionResponse:
+    def confirm_booking(
+        payload: ConfirmBookingRequest, user: AuthUser = Depends(current_user)
+    ) -> BookingActionResponse:
+        uid = user.user_id
+        _owned_pending(uid, payload.proposal_id, "booking")
         try:
-            approval = mint_approval("booking", payload.user_id, payload.proposal_id)
-            result = eng.confirm_booking(
-                payload.user_id, payload.proposal_id, approval=approval
-            )
+            approval = mint_approval("booking", uid, payload.proposal_id)
+            result = eng.confirm_booking(uid, payload.proposal_id, approval=approval)
         except ApprovalError as exc:
             raise HTTPException(
                 status_code=403,
                 detail={"error_code": "APPROVAL_REJECTED", "message": str(exc)},
             ) from exc
-        return _booking_response(payload.user_id, result)
+        return _booking_response(uid, result)
 
     @api.get("/compliance/config", response_model=ComplianceConfigResponse)
     def compliance_config() -> ComplianceConfigResponse:
@@ -343,31 +431,33 @@ def create_app(
     @api.post("/cancel-booking", response_model=BookingActionResponse)
     def cancel_booking(
         payload: CancelBookingRequest | None = None,
+        user: AuthUser = Depends(current_user),
     ) -> BookingActionResponse:
-        req = payload or CancelBookingRequest(user_id=settings.default_user_id)
-        result = eng.cancel_booking(req.user_id, req.proposal_id)
-        return _booking_response(req.user_id, result)
+        req = payload or CancelBookingRequest()
+        _owned_pending(user.user_id, req.proposal_id, "booking")
+        result = eng.cancel_booking(user.user_id, req.proposal_id)
+        return _booking_response(user.user_id, result)
 
     @api.post("/chat", response_model=ChatResponse)
-    def chat(payload: ChatRequest) -> ChatResponse:
+    def chat(payload: ChatRequest, user: AuthUser = Depends(current_user)) -> ChatResponse:
         with request_scope("/chat", store=metrics_store):
             try:
                 return _get_graph().run_chat(
                     message=payload.message,
-                    user_id=payload.user_id,
+                    user_id=user.user_id,
                     session_id=payload.session_id,
                 )
             except KeyError as exc:
                 raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     @api.post("/chat/stream", response_class=EventSourceResponse)
-    async def chat_stream(payload: ChatRequest):
+    async def chat_stream(payload: ChatRequest, user: AuthUser = Depends(current_user)):
         """SSE twin of /chat: `step` events, then exactly one `final` or `error`."""
         graph = _get_graph()
         async for event in sse_chat_events(
             lambda: graph.stream_chat(
                 message=payload.message,
-                user_id=payload.user_id,
+                user_id=user.user_id,
                 session_id=payload.session_id,
             ),
             "/chat/stream",
@@ -376,12 +466,13 @@ def create_app(
             yield event
 
     @api.post("/reset", response_model=AppStateResponse)
-    def reset_demo() -> AppStateResponse:
+    def reset_demo(admin: AuthUser = Depends(require_admin)) -> AppStateResponse:
         _get_graph().clear_memory()
-        return eng.reset_state()
+        eng.reset_state()
+        return eng.get_app_state(admin.user_id)
 
     @api.get("/metrics", response_model=MetricsResponse)
-    def metrics() -> MetricsResponse:
+    def metrics(_user: AuthUser = Depends(current_user)) -> MetricsResponse:
         return (metrics_store if metrics_store is not None else get_metrics_store()).snapshot()
 
     @api.get("/health/llm", response_model=LlmHealthResponse)

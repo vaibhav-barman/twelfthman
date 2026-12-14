@@ -12,6 +12,7 @@ from langchain_core.messages import AIMessage
 from langchain_core.runnables import RunnableLambda
 from pydantic import BaseModel
 
+from backend.tests.auth_util import login
 from backend.agent_graph import ReadOnlyEngineView, TwelfthmanAgentGraph, heuristic_route_intent
 from backend.fantasy_engine import FantasyEngine
 from backend.llm_factory import LLMFactory, ProviderSpec
@@ -94,7 +95,7 @@ def _build(enabled_cache: bool = True):
         fantasy_engine=eng, rag_pipeline=rag, llm_factory=factory, semantic_cache=cache
     )
     app = create_app(fantasy_engine=eng, llm_factory=factory, agent_graph=graph)
-    return TestClient(app), log, eng, graph
+    return login(TestClient(app)), log, eng, graph
 
 
 def _chat(client: TestClient, message: str) -> dict:
@@ -182,7 +183,7 @@ def test_metrics_endpoint_reflects_requests() -> None:
 def test_metrics_endpoint_uses_injected_store() -> None:
     store = MetricsStore(window=5)
     app = create_app(fantasy_engine=FantasyEngine(), metrics_store=store)
-    data = TestClient(app).get("/api/v1/metrics").json()
+    data = login(TestClient(app)).get("/api/v1/metrics").json()
     assert data["window_size"] == 5
 
 
@@ -192,7 +193,7 @@ def test_injected_store_receives_request_records() -> None:
     app = create_app(
         fantasy_engine=eng, llm_factory=graph._llm, agent_graph=graph, metrics_store=store
     )
-    injected = TestClient(app)
+    injected = login(TestClient(app))
     _chat(injected, "What is the salary cap?")
     _chat(injected, "What is the salary cap?")
     data = injected.get("/api/v1/metrics").json()

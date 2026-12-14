@@ -213,6 +213,16 @@ class FantasyEngine:
         cap, vc = self._captains.get(user_id, (None, None))
         return _to_view(player, captain=player.id == cap, vice_captain=player.id == vc)
 
+    def find_pending_owner(self, proposal_id: str) -> str | None:
+        """Which user has this swap or booking proposal pending, if any (read-only)."""
+        for uid, prop in self._pending_proposals.items():
+            if prop.proposal_id == proposal_id:
+                return uid
+        for uid, book in self._pending_bookings.items():
+            if book.proposal_id == proposal_id:
+                return uid
+        return None
+
     def user_ids(self) -> list[str]:
         return list(self._users)
 

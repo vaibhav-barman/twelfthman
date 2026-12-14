@@ -12,6 +12,7 @@ from langchain_core.messages import AIMessage
 from langchain_core.runnables import RunnableLambda
 from pydantic import BaseModel
 
+from backend.tests.auth_util import auth_headers, login
 from backend.agent_graph import (
     PERSISTENT_STATE_KEYS,
     TURN_INPUT_KEYS,
@@ -307,11 +308,13 @@ def test_long_term_memory_enabled_extracts_and_prompts(settings_env) -> None:
 def test_reset_clears_memory() -> None:
     graph, log, eng = _build()
     app = create_app(fantasy_engine=eng, agent_graph=graph, llm_factory=graph._llm)
-    client = TestClient(app)
+    client = login(TestClient(app))
     body = {"message": Q1, "session_id": SID_A}
     assert client.post("/api/v1/chat", json=body).status_code == 200
     graph.preferences._prefs["usr_901"] = {"favourite_team": "India"}
-    assert client.post("/api/v1/reset").status_code == 200
+    assert client.post(
+        "/api/v1/reset", headers=auth_headers(client, "usr_901", "admin")
+    ).status_code == 200
     assert graph._threads == set() and len(graph.preferences) == 0
     log.clear()
     client.post("/api/v1/chat", json={"message": Q2, "session_id": SID_A})
@@ -320,7 +323,7 @@ def test_reset_clears_memory() -> None:
 
 def test_chat_endpoint_threads_session_id() -> None:
     graph, log, eng = _build()
-    client = TestClient(create_app(fantasy_engine=eng, agent_graph=graph, llm_factory=graph._llm))
+    client = login(TestClient(create_app(fantasy_engine=eng, agent_graph=graph, llm_factory=graph._llm)))
     client.post("/api/v1/chat", json={"message": Q1, "session_id": SID_A})
     log.clear()
     client.post("/api/v1/chat", json={"message": Q2, "session_id": SID_A})
@@ -343,7 +346,7 @@ def test_cache_bypassed_when_history_non_empty() -> None:
 
 def test_multi_turn_swap_never_mutates_roster() -> None:
     graph, _, eng = _build()
-    client = TestClient(create_app(fantasy_engine=eng, agent_graph=graph, llm_factory=graph._llm))
+    client = login(TestClient(create_app(fantasy_engine=eng, agent_graph=graph, llm_factory=graph._llm)))
     client.post("/api/v1/simulate-toss")
     before = [p.id for p in eng.get_roster_state("usr_901").players]
     for msg in (Q1, SWAP, "ok swap him then", Q2):
