@@ -19,251 +19,195 @@
   <td align="center" width="20%"><img src="docs/assets/feature-mobile.svg" width="48" alt=""><br><b>Installable PWA</b><br>Works on your phone</td>
 </tr></table>
 
-# TWELFTHMAN — Autonomous Fantasy Cricket Match-Day Co-Pilot
 
-> **Demo Notice:** All match data, rosters, wallets, and US/Canada compliance policies in this prototype are **synthetic** and provided for demonstration only. Nothing in this application constitutes legal, tax, or financial advice.
+# TWELFTHMAN: Fantasy Cricket Match-Day Co-Pilot
 
-**TWELFTHMAN** is a full-stack, zero-external-database agentic AI system built for US/Canada real-money fantasy cricket match-day operations (**India vs Australia T20**). It has a landing page with an AI chat assistant that **answers questions** and **takes actions** (books contest entries, swaps injured players), but never writes anything until you confirm. It combines a **proactive Contest-Booking Agent**, an **Event-Driven Pre-Toss Auto-Swap Agent** (with deterministic Python constraint solving and Human-in-the-Loop approval) and a **4-Stage Compliance-Grounded Hybrid RAG Pipeline** inside a **LangGraph Dual-Mode Intent Router** backed by a **Gemini-first ordered multi-provider LLM fallback chain**.
+TWELFTHMAN is an AI co-pilot for US/Canada real-money fantasy cricket (India vs Australia T20). It answers rules questions with cited sources, and it prepares actions such as booking a contest entry or swapping an injured player, but it never changes anything until you approve.
 
----
+> **Demo notice:** All match data, rosters, wallets, and US/Canada compliance policies in this project are **synthetic** and provided for demonstration only. Nothing here is legal, tax, or financial advice.
+
+![Demo](docs/demo.gif)
+<!-- The owner records docs/demo.gif (landing chat, injured-player swap, confirm card). It is not in the repo yet. -->
 
 ## What it does
 
 | You say | The agent does |
 | :--- | :--- |
 | "What are points for a maiden over?" | Answers from the policy docs, with citations. Nothing changes. |
-| "Book me into the $10 head-to-head" | Checks KYC, state eligibility, wallet, spots and lock time, then shows a confirm card. The entry is placed only when you click **Confirm booking**. |
+| "Book me into the $10 head-to-head" | Checks KYC, region, age, wallet, spots and lock time, then shows a confirm card. The entry is placed only when you click **Confirm booking**. |
 | "Swap out my injured batter" | Finds the best legal replacement and stages it for your approval. |
+| "Who should I captain?" | Gives advisory picks from venue and form data. Read-only. |
 
-`/` is the landing page with the chat widget. `/dashboard` is the match-day operations view.
+`/` is the landing page with the chat widget. `/dashboard` is the match-day operations view (toss center, saved XI, co-pilot drawer, stats panel). The frontend is an installable PWA.
 
-## Why an AI engineer?
+## Quick start
 
-A chatbot demo is easy. One that can safely touch a user's money takes engineering:
+### Docker (recommended)
 
-- **Guardrails live in code, not in prompts.** The nodes that read and stage have no method that writes. Only the confirm endpoints can change a roster or a wallet.
-- **The model never does the math.** Fees, balances, salary caps and eligibility are computed in Python and re-checked at confirm time.
-- **Outages degrade safely.** Four-step provider failover, then a keyword router and templated replies if every provider is down.
-- **Answers are grounded.** Hybrid retrieval with inline citations.
-- **Behaviour is tested.** The test suite asserts that asking a question never changes state.
+```bash
+docker compose up --wait
+```
+
+Open http://localhost:8080. No `.env` is needed: it starts in demo mode with in-memory vectors. To turn on the LLMs, put `GOOGLE_API_KEY`, `GROQ_API_KEY` and/or `NVIDIA_API_KEY` in a root `.env`. Without keys the app still runs and degrades gracefully (keyword router, templated swap cards, an honest "AI temporarily unavailable" for Q&A).
+
+With the vector index in a Qdrant service instead of in memory:
+
+```bash
+VECTOR_STORE=qdrant docker compose --profile qdrant up --wait
+```
+
+Stop everything with:
+
+```bash
+docker compose down
+```
+
+### Local development
+
+```bash
+uv venv --python 3.12 .venv
+uv pip install --python .venv/bin/python -r backend/requirements-dev.txt   # runtime deps plus ruff, mypy, pytest
+cp backend/.env.example .env      # optional: add provider keys
+.venv/bin/uvicorn backend.main:app --reload --port 8000
+
+cd frontend && npm install && npm run dev    # http://localhost:5173, proxies /api to :8000
+```
+
+### Demo login
+
+The login screen has two synthetic users. Both sign in with a demo JWT, no password.
+
+| User | Who | Use it for |
+| :--- | :--- | :--- |
+| `usr_901` | Aarav, Texas, adult, KYC verified, $45 wallet | The full flow: booking, injured-player swap |
+| `usr_902` | Maya, Massachusetts, age 20 | Age rules: MA requires 21, so paid contests are blocked |
 
 ## Architecture
 
 ```mermaid
 flowchart TD
-    UI["React + Tailwind<br/>Landing page + chat widget (/) | Dashboard (/dashboard)"]
-    WEBHOOK["POST /api/v1/webhooks/toss<br/>or /api/v1/simulate-toss"]
-    CHAT["POST /api/v1/chat"]
-    APPROVE["POST /api/v1/approve-swap<br/>(Explicit Human Approval)"]
-    CONFIRM["POST /api/v1/confirm-booking<br/>(Explicit Human Confirm)"]
+    B["Browser / PWA"] --> N["nginx: SPA + /api proxy"]
+    N --> API["FastAPI /api/v1"]
+    API --> AUTH["JWT auth + rate limit + CSP headers"]
+    AUTH --> R{"LangGraph intent router"}
 
-    UI --> CHAT
-    UI --> WEBHOOK
-    UI --> APPROVE
-    UI --> CONFIRM
+    R -->|"READ_ONLY_QA"| PA
+    R -->|"ACTION_PROPOSAL"| PB
 
-    subgraph LG["LangGraph Dual-Mode Intent Router (backend/agent_graph.py)"]
-        ROUTER{"Entry Node: Intent Router<br/>Pydantic IntentClassification<br/>(Heuristic Fallback -> READ_ONLY_QA)"}
-        CHAT --> ROUTER
-        WEBHOOK -->|Saved XI INJURED / OUT| PATH_B
-
-        subgraph PATH_A["Path A — Read-Only Q&A / Advisory (ReadOnlyEngineView: ZERO mutation access)"]
-            RAG_NODE["read_only_policy_rag"]
-            ADV_NODE["read_only_player_advisory"]
-        end
-
-        subgraph PATH_B["Path B — Action Proposal (ProposalStagingView: stages ONLY, never mutates)"]
-            PROP_NODE["action_proposal<br/>Deterministic Constraint Solver<br/>(100 Cr Cap | Role Balance | Max 7/Team | CONFIRMED)"]
-        end
-
-        subgraph PATH_C["Path C — Contest Booking (BookingStagingView: stages ONLY)"]
-            BOOK_NODE["action_booking_proposal<br/>Eligibility checks in Python"]
-        end
-
-        ROUTER -->|"ACTION_PROPOSAL (CONTEST_BOOKING)"| BOOK_NODE
-        ROUTER -->|"READ_ONLY_QA (POLICY_RAG)"| RAG_NODE
-        ROUTER -->|"READ_ONLY_QA (PLAYER_ADVISORY)"| ADV_NODE
-        ROUTER -->|"ACTION_PROPOSAL (ROSTER_SWAP)"| PROP_NODE
+    subgraph PA["Path A: read-only, ReadOnlyEngineView"]
+        SC["Semantic cache<br>scoped by user + state_version"] --> CX["Complexity router<br>fast or primary tier"]
+        CX --> RAG["Hybrid RAG: Qdrant dense + BM25<br>RRF, LLM rerank, cited answer"]
     end
 
-    subgraph RAG["4-Stage Hybrid RAG Pipeline (backend/rag_pipeline.py)"]
-        S1["Stage 1: ## Header Section Chunking<br/>(doc_type, section_title, jurisdiction)"]
-        S2["Stage 2: Query Decomposition<br/>(2-3 Sub-Queries via Fast LLM Chain)"]
-        S3["Stage 3: Hybrid Retrieval + RRF<br/>In-Memory Qdrant (BAAI/bge-small-en-v1.5)<br/>+ BM25Okapi -> score = 1/(60 + rank) -> Top-8"]
-        S4["Stage 4: LLM Rerank (Top-8 -> Top-3)<br/>+ Chain-of-Verification Inline [Source: ...] Grounding"]
-        S1 --> S2 --> S3 --> S4
+    subgraph PB["Path B: staging only, no write methods"]
+        ENG["Deterministic engine<br>caps, roles, compliance gates"] --> EV["Evidence + proposal card"]
     end
 
-    subgraph LLM["Gemini-First Ordered Fallback Chain (backend/llm_factory.py)"]
-        P1["1. Primary: Gemini 4 Hydrogen<br/>(langchain-google-genai)"]
-        P2["2. Fallback 1: Gemini 3.5 Flash Lite<br/>(langchain-google-genai)"]
-        P3["3. Fallback 2: Groq<br/>(openai/gpt-oss-120b | 20b | qwen3.8-27b)"]
-        P4["4. Fallback 3: NVIDIA NIM<br/>(nemotron-3.5 | kimi-k3.1-pro | glm-5.3-flash)"]
-        DEG["Graceful Degradation<br/>Path B: Templated Swap Card<br/>Path A: Honest 'AI unavailable'"]
-        P1 -->|429 / 5xx / timeout / invalid| P2
-        P2 -->|failover| P3
-        P3 -->|failover| P4
-        P4 -->|all failed| DEG
+    EV --> UI["User reviews card"]
+    RAG --> UI
+    UI --> HITL["POST approve-swap / confirm-booking<br>human click"]
+    HITL --> TOK["Single-use HMAC approval token<br>minted only by the API"]
+    TOK --> OP["OperatorAdapter, mock<br>re-checks every rule, then writes"]
+
+    RAG -.-> CHAIN
+    R -.-> CHAIN
+    subgraph CHAIN["LLM chain: retries with jitter + circuit breaker"]
+        G1["Gemini"] --> G2["Gemini flash-lite"] --> GQ["Groq"] --> NV["NVIDIA NIM"]
     end
-
-    ENGINE["Deterministic Fantasy Engine (backend/fantasy_engine.py)<br/>apply_roster_swap() re-validates ALL constraints"]
-
-    RAG_NODE --> RAG
-    RAG -.-> LLM
-    ROUTER -.-> LLM
-    PROP_NODE -.-> LLM
-    PROP_NODE -->|Pending Swap Proposal Card| UI
-    APPROVE --> ENGINE
-    BOOK_NODE -->|Pending Booking Card| UI
-    CONFIRM -->|"confirm_booking() re-checks everything"| ENGINE
-    ENGINE -->|Updated XI + Confirmation| UI
 ```
 
-### Key Engineering Guarantees
+Request path: the browser talks to nginx, which serves the SPA and proxies `/api` to FastAPI. Every request is authenticated and rate limited, then the LangGraph router classifies it as read-only Q&A or an action. Read-only nodes cannot write. Action nodes can only stage a proposal. The write happens in a separate endpoint after a human click, with a single-use token that the operator adapter verifies.
 
-1. **Structural Read-Only Isolation (Graph-Enforced, Not Prompt-Only):**
-   - Path A nodes receive `ReadOnlyEngineView`, which exposes **no** `stage_swap_proposal` or `apply_roster_swap` methods.
-   - Path B receives `ProposalStagingView`, which can compute replacements and stage a `Pending Swap Proposal Card`, but has **no** `apply_roster_swap`.
-   - Only `POST /api/v1/approve-swap` (triggered after the user clicks **Approve Swap**) can invoke `apply_roster_swap`.
-   - Path C receives `BookingStagingView`, which can stage a booking but has **no** `confirm_booking`. Only `POST /api/v1/confirm-booking` debits the wallet, after re-running every eligibility check.
-2. **Deterministic Python Constraint Engine (`backend/fantasy_engine.py`):**
-   - The LLM never computes salary caps, team counts, or role splits.
-   - Enforces **100.0-credit cap**, **role bounds** (`WK 1–4`, `BAT 3–6`, `AR 1–4`, `BOWL 3–6`), **max 7 players per team**, and **`CONFIRMED` Playing XI status**, ranking replacements by `(venue_avg + recent_form_avg)` descending.
-3. **Ordered Multi-Provider LLM Chain (`backend/llm_factory.py`, zero OpenAI provider):**
-   - Uses LangChain `.with_fallbacks()` with `.with_structured_output(schema)` bound to **each model before chaining**.
-   - Fails over on 429 rate limits, 5xx errors, timeouts, empty/safety-blocked replies, and Pydantic validation failures.
-   - Surfaces `provider_used`, `model_used`, and `fallbacks_tried` in every response, `rag_trace`, and UI provider chip.
-4. **Zero External Databases:**
-   - Runs 100% locally with `QdrantClient(":memory:")`, `rank_bm25` (`BM25Okapi`), and local `fastembed` (`BAAI/bge-small-en-v1.5`) embeddings.
+## Eval scorecard
 
----
+The golden set is in `evals/datasets/`. Offline runs need no keys (heuristic router, RRF order without rerank). Live runs use the full pipeline and a Groq then NVIDIA NIM judge (never Gemini, which generates the answers being judged).
 
-## 3-Step Local Setup
+Latest live run (WS2, 55 cases, 2026-12-14, from `docs/scorecards.md`):
 
-### 1. Configure Environment & Install Backend Dependencies
+<!-- scorecard:start -->
+| metric | live |
+|---|---:|
+| retrieval precision@3 | 41.7% |
+| retrieval recall@3 | 100.0% |
+| routing accuracy (mode + subtype) | 100.0% |
+| tool-call correctness | 100.0% |
+| HITL rate (no state change without approval) | 100.0% |
+| faithfulness (judge) | 100.0% |
+| answer relevance (judge) | 100.0% |
+| latency p50 / p95 | 9,391 ms / 24,833 ms |
+| avg cost per case | $0.0004 |
+| repeat-question cache hit rate (QA) | 100.0% |
+<!-- scorecard:end -->
+
+Latest offline run (65 cases, no keys, runs in CI): precision@3 36.7%, recall@3 93.3%, routing 89.2%, tool-call 95.2%, HITL 100%, evidence 100%.
+
+Precision@3 is low by construction: most questions have one or two relevant chunks and the metric always counts three retrieved. Recall@3 is the retrieval number to watch. The offline misses are known gaps in the keyword router, kept on purpose as a baseline. Live latency was inflated by Gemini 429s that failed over down the chain. The judge had some null verdicts (Groq's daily free quota ran out), which are excluded from means. Dollar figures are estimates from `backend/pricing.json`.
 
 ```bash
-cp backend/.env.example .env
-# Add your GOOGLE_API_KEY (or GEMINI_API_KEY), GROQ_API_KEY, and/or NVIDIA_API_KEY in .env
-
-uv venv --python 3.12 .venv
-uv pip install --python .venv/bin/python -r backend/requirements.txt
+make eval-offline   # no keys, deterministic metrics, also what CI runs
+make eval           # live: real providers for the system and the judge. By hand only, never CI
+make ci-eval        # fresh offline run in a temp dir, then gate against the committed baseline
 ```
 
-### 2. Start the FastAPI Microservice
+Results are written to `evals/results/`; per-workstream history is in `docs/scorecards.md`.
 
-```bash
-.venv/bin/uvicorn backend.main:app --reload --port 8000
-```
+## Cost per query
 
-Verify active LLM providers:
+Every request records tokens, estimated cost, latency, cache hit, model used and failover hops. `GET /api/v1/metrics` returns a rolling window (`METRICS_WINDOW`, default 500 requests): cache hit rate, p50/p95 latency, average and total cost, token totals, LLM calls, failover hops, model mix and complexity mix. The dashboard's stats panel (`StatsPanel`) shows the same numbers.
 
-```bash
-curl http://127.0.0.1:8000/api/v1/health/llm
-```
+In the WS2 live eval the average cost was about $0.0004 per case (144,910 input and 24,620 output tokens over 55 cases, 4.64 LLM calls per case). Repeating a question with no state change was served from the semantic cache with zero new LLM calls. Prices are per-model estimates in `backend/pricing.json`, so treat them as order of magnitude.
 
-### 3. Start the React + Tailwind Match-Day UI
+## Design decisions
 
-```bash
-cd frontend && npm install && npm run dev
-```
+- **Intent router plus structural read-only facades.** The LangGraph router sends each message to Path A (read-only) or Path B (staging). Path A nodes get a `ReadOnlyEngineView`, Path B gets `ProposalStagingView` or `BookingStagingView`. None of them has a write method, so a prompt injection cannot cause a write. Tests assert the facades expose no mutation methods.
+- **Semantic cache after the router.** It sits behind the router so an action request can never get a cached answer. Entries match only the same user and the same roster `state_version`, so a cached answer is never served after the state it described has changed.
+- **Complexity router.** Simple read-only questions go to the fast model tier, harder ones to the primary. This cut latency p95 from 42 s to 25 s in the WS2 live eval with no quality loss.
+- **Fallback chain.** Gemini, Gemini flash-lite, Groq, NVIDIA NIM. A 429 fails over immediately (retrying a quota error wastes time). Other transient errors (5xx, timeouts) retry with exponential backoff and full jitter. A per-provider circuit breaker opens after repeated failures so a dead provider is skipped, then allows one trial call after a cooldown. If everything fails the app degrades instead of erroring.
+- **Operator adapter and approval tokens.** Contests, wallet, entries and lineup writes belong to an `OperatorAdapter` (a mock here). Each write needs a single-use, short-lived HMAC approval token that only the approve/confirm API handlers mint after a human click. The agent graph cannot mint one.
+- **Compliance gates.** Minimum age by region and the region allow/deny lists come from `backend/compliance.json` and are checked in Python at proposal time and again at confirm time. Maya (MA, 20) is blocked from paid contests because MA requires 21.
+- **Auth, rate limits, CSP.** Demo JWT login, user identity taken from the token only (any `user_id` in a body is ignored), per-user rate limits, and a strict Content-Security-Policy and other security headers. State is per user.
+- **The LLM never does constraint math.** The 100-credit cap, role bounds, max 7 per team, playing-XI status, fees and balances are computed in Python and re-checked on approval. The model writes the explanation only.
 
-Open **http://localhost:5173** for the landing page and chat widget, or **http://localhost:5173/dashboard** for the match-day dashboard.
+## Compliance
 
----
+TwelfthMan never takes payments, places entries, or submits lineups automatically. Every write needs explicit human approval: a click on **Approve swap** or **Confirm booking**, which produces the approval token the operator adapter requires. Age and region rules are enforced in code.
 
-## Docker (Single-Container Build)
-
-Build and run both the FastAPI backend and production React UI on port `8000`:
-
-```bash
-docker build -t twelfthman .
-docker run --rm -p 8000:8000 --env-file .env twelfthman
-```
-
-Then open **http://localhost:8000**.
-
----
-
-## LLM Provider Configuration & Swappable Models
-
-All model IDs are driven via `.env` with zero code changes (`backend/.env.example`):
-
-| Priority | Provider | LangChain Package | Default Primary Model | Default Fast Model | Additional Supported Models |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **1 (Primary)** | Gemini "Hydrogen" | `langchain-google-genai` | `gemini-4-hydrogen` | `gemini-4-hydrogen` | `gemini-3.5-flash-lite` |
-| **2 (Fallback 1)** | Gemini Flash Lite | `langchain-google-genai` | `gemini-3.5-flash-lite` | `gemini-3.5-flash-lite` | — |
-| **3 (Fallback 2)** | Groq | `langchain-groq` | `openai/gpt-oss-120b` | `openai/gpt-oss-20b` | `qwen/qwen3.8-27b` |
-| **4 (Fallback 3)** | NVIDIA NIM | `langchain-nvidia-ai-endpoints` | `nvidia/nemotron-3.5-super-vl-120b-a12b` | `nvidia/nemotron-3.5-lightning-30b-a3b` | `nvidia/nemotron-3-ultra-550b-a55b`, `deepseek-ai/deepseek-v4.1-flash`, `moonshotai/kimi-k3.1-pro`, `z-ai/glm-5.3-flash` |
-
----
-
-## API Reference (`/api/v1`)
-
-| Method | Endpoint | Purpose |
-| :--- | :--- | :--- |
-| `GET` | `/api/v1/state` | Returns user profile, match & pitch info, saved XI, credit meter, and any pending swap proposal |
-| `POST` | `/api/v1/webhooks/toss` | Production toss event webhook (`{ player_id, status, reason }`) — triggers Path B if a saved-XI player is `INJURED` or `NOT IN PLAYING XI` |
-| `POST` | `/api/v1/simulate-toss` | Flips star batter (`ind_bat_1`, Suryakumar Yadav) to `INJURED` via the same internal webhook handler and returns the Swap Proposal Card |
-| `POST` | `/api/v1/approve-swap` | Human-in-the-Loop confirmation: re-validates all constraints and executes `apply_roster_swap` |
-| `GET` | `/api/v1/contests` | Contest catalogue, the user's entries and wallet balance |
-| `POST` | `/api/v1/confirm-booking` | Human-in-the-Loop confirmation (`{ user_id, proposal_id }`): re-checks eligibility, debits the wallet, creates the entry |
-| `POST` | `/api/v1/cancel-booking` | Discards the pending booking |
-| `POST` | `/api/v1/chat` | Dual-Mode Intent Router chat (`{ message }`) returning `{ answer, mode, mode_badge, proposal?, booking_proposal?, rag_trace }` |
-| `POST` | `/api/v1/reset` | Restores pristine demo state from `backend/mock_data.json` |
-| `GET` | `/api/v1/health/llm` | Reports configured providers, active primary/fast fallback order, and supported models |
-
----
-
-## Running Tests
-
-```bash
-.venv/bin/pytest backend/tests/ -v
-```
-
-Test coverage includes:
-- `backend/tests/test_fantasy_engine.py`: 100-credit cap, role balance, max 7 per team, benched/duplicate rejection, replacement ranking, staging vs approval, clean reset.
-- `backend/tests/test_llm_fallback.py`: 429/5xx/timeout/empty/safety-blocked failover, per-model `.with_structured_output()` validation failover, missing-key skipping, fast-tier prioritization, total-outage trace.
-- `backend/tests/test_rag_pipeline.py`: `##` header metadata chunking, Qdrant + BM25 + RRF retrieval accuracy, total-outage graceful degradation.
-- `backend/tests/test_router.py`: Structural isolation assertions (`ReadOnlyEngineView` & `ProposalStagingView`), all 4 demo chips routing & non-mutation guarantees, total-outage degradation for both Path A & Path B.
-- `backend/tests/test_api.py`: End-to-end FastAPI lifecycle (`health/llm` -> `state` -> `chat` -> `simulate-toss` -> `approve-swap` -> `reset` -> constraint rejection -> non-roster webhook).
-
----
-
-## Project Structure
+## Project layout
 
 ```text
-twelfthman/
-├── backend/
-│   ├── config.py              # Pydantic Settings & .env loader
-│   ├── models.py              # Strict Pydantic v2 API, Engine, RAG & Router schemas
-│   ├── mock_data.json         # Synthetic India vs Australia T20 pool (22 players) & Aarav's XI
-│   ├── fantasy_engine.py      # Deterministic rules engine (zero LLM math)
-│   ├── llm_factory.py         # Ordered multi-provider LangChain fallback chain
-│   ├── rag_pipeline.py        # 4-stage Qdrant + BM25 + RRF + Rerank + CoV pipeline
-│   ├── agent_graph.py         # LangGraph Dual-Mode Intent Router + structural facades
-│   ├── main.py                # FastAPI /api/v1 microservice + CORS + SPA fallback
-│   ├── policies/              # 4 synthetic compliance, KYC, rules & T20 scoring docs
-│   ├── tests/                 # Pytest suite (engine, fallback chain, RAG, router, API)
-│   ├── requirements.txt
-│   └── .env.example
-├── frontend/
-│   ├── src/
-│   │   ├── App.tsx
-│   │   ├── api.ts
-│   │   ├── types.ts
-│   │   ├── landing/           # Landing page + floating chat widget
-│   │   └── components/        # Dashboard panels, swap & booking cards, grounding trace
-│   ├── index.html
-│   ├── package.json
-│   ├── tailwind.config.js
-│   └── vite.config.ts
-├── Dockerfile                 # Multi-stage Node + Python 3.12 container
-├── .dockerignore
-└── README.md
+backend/
+  main.py, config.py, models.py   FastAPI app, settings, all Pydantic schemas
+  agent_graph.py                  LangGraph router and the read-only / staging facades
+  fantasy_engine.py               deterministic rules engine
+  rag_pipeline.py, vector_store.py  4-stage hybrid RAG; memory or Qdrant store
+  llm_factory.py, resilience.py   provider chain, retries, circuit breaker
+  semantic_cache.py, complexity.py, telemetry.py, memory.py, streaming.py
+  approvals.py, operator/         approval tokens, operator adapter (mock)
+  data/, compliance.py, compliance.json   repositories, synthetic data, region rules
+  auth.py, rate_limit.py, security_headers.py
+  policies/, pricing.json, mock_data.json
+  tests/, Dockerfile, requirements*.txt, .env.example
+frontend/                         React + Vite + Tailwind PWA, nginx.conf, Dockerfile
+evals/                            datasets, runner, judge, baseline check, results
+docs/                             plan, specs, scorecards, openapi.json
+docker-compose.yml, Makefile, .github/workflows/ci.yml
 ```
 
----
+## Tests and CI
+
+```bash
+make test        # backend and evals pytest
+make lint        # ruff
+make typecheck   # mypy
+cd frontend && npm run build && npm test
+make openapi && make types   # regenerate docs/openapi.json and frontend types
+```
+
+`PY` defaults to `.venv/bin/python`; override with `make test PY=/path/to/python`. CI (`.github/workflows/ci.yml`) runs three jobs on every pull request: `python` (ruff, mypy, pytest), `frontend` (build, vitest) and `eval-offline` (`make ci-eval`, which fails if HITL drops below 100% or routing or retrieval fall below the committed baseline). Live evals are never run in CI.
+
+## API docs
+
+Run the backend locally and open http://127.0.0.1:8000/docs (Swagger UI, dev only; not proxied by nginx in Compose). The committed OpenAPI spec is `docs/openapi.json`; the frontend types in `frontend/src/api.generated.ts` are generated from it. Main routes under `/api/v1`: `auth/demo-login`, `state`, `chat`, `chat/stream`, `approve-swap`, `contests`, `confirm-booking`, `cancel-booking`, `webhooks/toss`, `simulate-toss`, `compliance/config`, `metrics`, `health/llm`, `reset`. `GET /health` is the liveness probe.
 
 ## License
 

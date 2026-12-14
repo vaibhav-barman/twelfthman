@@ -8,13 +8,11 @@ counts, or constraint validity.
 
 from __future__ import annotations
 
-import copy
-import json
 import re
 import threading
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
 
@@ -22,8 +20,6 @@ from backend.approvals import ApprovalError  # noqa: F401  (re-exported for call
 from backend.compliance import ComplianceResult, check_age, check_region, get_compliance
 from backend.config import get_settings
 from backend.data.synthetic import SyntheticJsonRepository
-from backend.operator.adapter import OperatorAdapter
-from backend.operator.mock import MockOperator
 from backend.models import (
     ApprovalToken,
     AppStateResponse,
@@ -48,6 +44,8 @@ from backend.models import (
     TossFeedItem,
     UserProfile,
 )
+from backend.operator.adapter import OperatorAdapter
+from backend.operator.mock import MockOperator
 
 CREDIT_CAP: float = 100.0
 SQUAD_SIZE: int = 11
@@ -91,7 +89,7 @@ class ContestResolution:
 _WORD_AMOUNTS = {"twenty five": "25", "twenty-five": "25", "fifty": "50", "ten": "10", "five": "5"}
 
 _TYPE_PATTERNS: tuple[tuple[ContestType, str], ...] = (
-    (ContestType.HEAD_TO_HEAD, r"head[\s-]*(?:to|2)[\s-]*head|\bh2h\b|\b1\s*v\s*1\b|\b(?:1|one)[\s-]on[\s-](?:1|one)\b"),
+    (ContestType.HEAD_TO_HEAD, r"head[\s-]*(?:to|2)[\s-]*head|\bh2h\b|\b1\s*v\s*1\b|\b(?:1|one)[\s-]on[\s-](?:1|one)\b"),  # noqa: E501
     (ContestType.MEGA, r"\bmega\b|high[\s-]*roller"),
     (ContestType.SMALL_LEAGUE, r"\bsmall\b|\b(?:5|five)[\s-]*(?:player|person)s?\b"),
     (ContestType.FREE, r"\bfree\b|\bpractice\b"),
@@ -710,7 +708,7 @@ class FantasyEngine:
         )
 
         confirmation = (
-            f"Swap confirmed! Sent to your operator for confirmation. Replaced {out_player.name} ({out_player.credits:.1f} Cr) "
+            f"Swap confirmed! Sent to your operator for confirmation. Replaced {out_player.name} ({out_player.credits:.1f} Cr) "  # noqa: E501
             f"with {in_player.name} ({in_player.credits:.1f} Cr). "
             f"Remaining credits: {updated_roster.remaining_credits:.1f} Cr. "
             f"Your {self._validate_user(user_id).active_contest} entry remains active with no penalty."
@@ -971,7 +969,7 @@ class FantasyEngine:
             if not candidates:
                 return ContestResolution("NOT_FOUND")
 
-        return ContestResolution("MATCHED", candidates, selector)
+        return ContestResolution("MATCHED", candidates, selector)  # type: ignore[arg-type]
 
     @staticmethod
     def _is_contest_word(word: str) -> bool:
@@ -1265,7 +1263,7 @@ class FantasyEngine:
         source: str,
         message: str,
     ) -> None:
-        now_str = datetime.now(timezone.utc).strftime("%H:%M:%S UTC")
+        now_str = datetime.now(UTC).strftime("%H:%M:%S UTC")
         item = TossFeedItem(
             id=f"evt_{uuid.uuid4().hex[:6]}",
             timestamp=now_str,

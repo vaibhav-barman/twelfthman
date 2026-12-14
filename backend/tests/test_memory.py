@@ -12,7 +12,6 @@ from langchain_core.messages import AIMessage
 from langchain_core.runnables import RunnableLambda
 from pydantic import BaseModel
 
-from backend.tests.auth_util import auth_headers, login
 from backend.agent_graph import (
     PERSISTENT_STATE_KEYS,
     TURN_INPUT_KEYS,
@@ -41,6 +40,7 @@ from backend.models import (
 )
 from backend.rag_pipeline import HybridRagPipeline
 from backend.semantic_cache import SemanticCache
+from backend.tests.auth_util import auth_headers, login
 
 Q1 = "What is the Head-to-Head entry fee?"
 Q2 = "and what about Texas?"

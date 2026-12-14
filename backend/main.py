@@ -26,43 +26,44 @@ import hmac
 import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
-from pydantic import ValidationError
-from fastapi.sse import EventSourceResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
+from fastapi.sse import EventSourceResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import ValidationError
 
 from backend.agent_graph import TwelfthmanAgentGraph, get_agent_graph
 from backend.approvals import ApprovalError, mint_approval
 from backend.auth import create_access_token, current_user
 from backend.compliance import compliance_config_response
 from backend.config import PROJECT_ROOT, get_settings
-from backend.fantasy_engine import FantasyEngine, engine as default_engine
+from backend.fantasy_engine import FantasyEngine
+from backend.fantasy_engine import engine as default_engine
 from backend.llm_factory import LLMFactory, get_llm_factory
 from backend.models import (
-    MetricsResponse,
-    AppStateResponse,
+    ActionErrorResponse,
     ApproveSwapRequest,
+    AppStateResponse,
     AuthUser,
     BaseModel,
     BookingActionResponse,
     BookingErrorCode,
     BookingResult,
     CancelBookingRequest,
-    ComplianceConfigResponse,
     ChatRequest,
     ChatResponse,
-    ActionErrorResponse,
+    ComplianceConfigResponse,
     ConfirmBookingRequest,
     ContestListResponse,
     DemoLoginRequest,
     ErrorResponse,
     IntentMode,
     LlmHealthResponse,
+    MetricsResponse,
     PlayingXIStatus,
     RagTrace,
     SwapErrorCode,
@@ -85,17 +86,17 @@ logging.basicConfig(
 logger = logging.getLogger("twelfthman.api")
 
 
-def _error(model: type[BaseModel], description: str) -> dict:
+def _error(model: type[BaseModel], description: str) -> dict[str, Any]:
     return {"model": model, "description": description}
 
 
 # Shared documented error responses. Plain `HTTPException(detail="...")` bodies are
 # ErrorResponse; the proposal/booking routes raise `detail={error_code, message}`, which
 # the frontend reads, so those are documented truthfully as ActionErrorResponse.
-R401 = {401: _error(ErrorResponse, "Missing, invalid or expired bearer token")}
-R403_ADMIN = {403: _error(ErrorResponse, "Admin role required")}
-R429 = {429: _error(ErrorResponse, "Rate limit exceeded; see Retry-After")}
-R_ACTION = {
+R401: dict[int | str, dict[str, Any]] = {401: _error(ErrorResponse, "Missing, invalid or expired bearer token")}
+R403_ADMIN: dict[int | str, dict[str, Any]] = {403: _error(ErrorResponse, "Admin role required")}
+R429: dict[int | str, dict[str, Any]] = {429: _error(ErrorResponse, "Rate limit exceeded; see Retry-After")}
+R_ACTION: dict[int | str, dict[str, Any]] = {
     400: _error(ActionErrorResponse, "The action failed engine validation"),
     403: _error(ActionErrorResponse, "The proposal belongs to another user or approval was rejected"),
     404: _error(ActionErrorResponse, "No pending proposal for this user"),
@@ -390,7 +391,7 @@ def create_app(
         try:
             payload = TossWebhookRequest.model_validate_json(raw)
         except ValidationError as exc:
-            raise HTTPException(status_code=422, detail=exc.errors(include_url=False, include_context=False, include_input=False)) from exc
+            raise HTTPException(status_code=422, detail=exc.errors(include_url=False, include_context=False, include_input=False)) from exc  # noqa: E501
 
         def run() -> TossEventResponse:
             with request_scope("/webhooks/toss", store=metrics_store):

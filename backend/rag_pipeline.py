@@ -15,13 +15,13 @@ from __future__ import annotations
 
 import logging
 import re
-from typing import Literal
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Literal
 
 from langchain_core.messages import HumanMessage, SystemMessage
 from qdrant_client import QdrantClient
-from qdrant_client.models import Distance, PointStruct, VectorParams
+from qdrant_client.models import Distance, PointStruct
 from rank_bm25 import BM25Okapi
 
 from backend.config import get_settings
@@ -33,6 +33,7 @@ from backend.models import (
     RerankResult,
     SubQueries,
 )
+from backend.vector_store import collection_name, ensure_collection, make_qdrant_client
 
 logger = logging.getLogger("twelfthman.rag_pipeline")
 
@@ -168,6 +169,7 @@ class HybridRagPipeline:
         policies_dir: Path | None = None,
         llm_factory: LLMFactory | None = None,
         embedding_model_name: str | None = None,
+        qdrant_client: QdrantClient | None = None,
     ) -> None:
         settings = get_settings()
         self._llm = llm_factory or get_llm_factory()
@@ -187,12 +189,10 @@ class HybridRagPipeline:
         )
         vector_dim = len(embeddings[0]) if embeddings else 384
 
-        # In-memory Qdrant vector store
-        self._qdrant = QdrantClient(":memory:")
-        self._qdrant.create_collection(
-            collection_name=COLLECTION_NAME,
-            vectors_config=VectorParams(size=vector_dim, distance=Distance.COSINE),
-        )
+        # Qdrant vector store: in-process by default, remote service behind VECTOR_STORE=qdrant
+        self._qdrant = qdrant_client or make_qdrant_client(settings)
+        self._collection = collection_name(settings, "policies")
+        ensure_collection(self._qdrant, self._collection, vector_dim, Distance.COSINE)
         points = [
             PointStruct(
                 id=chunk.point_id,
@@ -207,7 +207,7 @@ class HybridRagPipeline:
             )
             for chunk, vec in zip(self._chunks, embeddings, strict=True)
         ]
-        self._qdrant.upsert(collection_name=COLLECTION_NAME, points=points)
+        self._qdrant.upsert(collection_name=self._collection, points=points)
 
         # Sparse BM25Okapi index
         self._bm25_corpus = [_tokenize_bm25(c.content) for c in self._chunks]
@@ -261,7 +261,7 @@ class HybridRagPipeline:
             # 1. Dense search via Qdrant
             query_vec = embed_query(self._embedding_model_name, sq)
             dense_hits = self._qdrant.query_points(
-                collection_name=COLLECTION_NAME,
+                collection_name=self._collection,
                 query=query_vec,
                 limit=min(TOP_K_PER_RETRIEVER, len(self._chunks)),
             ).points
@@ -405,14 +405,14 @@ class HybridRagPipeline:
         ]
 
         context_str = "\n\n---\n\n".join(
-            f"[Section: {item.chunk.section_title} | File: {item.chunk.source_file} | Jurisdiction: {item.chunk.jurisdiction}]\n"
+            f"[Section: {item.chunk.section_title} | File: {item.chunk.source_file} | Jurisdiction: {item.chunk.jurisdiction}]\n"  # noqa: E501
             f"{item.chunk.content}"
             for item in top3
         )
 
         # Stage 4b: Chain-of-Verification Grounded Generation (primary chain)
         system_prompt = (
-            "You are TWELFTHMAN, a read-only fantasy cricket compliance & rules co-pilot (demo only, not legal advice).\n"
+            "You are TWELFTHMAN, a read-only fantasy cricket compliance & rules co-pilot (demo only, not legal advice).\n"  # noqa: E501
             "STRICT CHAIN-OF-VERIFICATION PROTOCOL:\n"
             "1. Answer ONLY using facts explicitly stated in the Retrieved Policy Context below.\n"
             "2. Before writing any number, dollar amount, state/province name, point value, or deadline, "

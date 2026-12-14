@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
 
@@ -88,7 +88,7 @@ def _spec(name: str, model: str, fake: Any) -> ProviderSpec:
 def _tel(latency: float, cache_hit=False, complexity=None, calls=None, cost=0.0) -> RequestTelemetry:
     calls = calls or []
     return RequestTelemetry(
-        request_id="r", endpoint="/x", started_at=datetime.now(timezone.utc),
+        request_id="r", endpoint="/x", started_at=datetime.now(UTC),
         latency_ms=latency, llm_calls=calls, cache_hit=cache_hit,
         complexity=complexity, cost_usd=cost,
         failover_hops=sum(1 for c in calls if not c.success),

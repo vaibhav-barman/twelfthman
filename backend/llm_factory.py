@@ -18,9 +18,11 @@ import logging
 import re
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FuturesTimeoutError
 from dataclasses import dataclass, field, replace
-from typing import Any, Callable, Generic, Literal, TypeVar
+from typing import Any, Generic, Literal, TypeVar
 
 from langchain_core.messages import BaseMessage, SystemMessage
 from langchain_core.runnables import Runnable, RunnableLambda
@@ -220,7 +222,7 @@ def _build_groq_model(
 ) -> Runnable:
     from langchain_groq import ChatGroq
 
-    return ChatGroq(
+    return ChatGroq(  # type: ignore[call-arg]
         model_name=model_id,
         groq_api_key=api_key,
         request_timeout=timeout,
@@ -255,7 +257,7 @@ def _build_nvidia_model(
 ) -> Runnable:
     from langchain_nvidia_ai_endpoints import ChatNVIDIA
 
-    _ = (timeout, max_retries)  # ChatNVIDIA's timeout only governs 202 polling; the shared executor enforces the request timeout
+    _ = (timeout, max_retries)  # ChatNVIDIA's timeout only governs 202 polling; the shared executor enforces the request timeout  # noqa: E501
 
     class _NvidiaStructuredCompatibleChat(ChatNVIDIA):
         """ChatNVIDIA subclass supporting modern NIM reasoning models without legacy guided_json."""
@@ -290,7 +292,7 @@ def _build_nvidia_model(
 
             return RunnableLambda(_run)
 
-    return _NvidiaStructuredCompatibleChat(
+    return _NvidiaStructuredCompatibleChat(  # type: ignore[call-arg]
         model=model_id,
         api_key=api_key,
         temperature=0.1,
@@ -384,7 +386,7 @@ class LLMFactory:
                 active=bool(google_key),
                 supported_models=SUPPORTED_GEMINI_MODELS,
                 builder=(
-                    (lambda m, t, r, k=google_key: _build_google_model(k, m, t, r))
+                    (lambda m, t, r, k=google_key: _build_google_model(k, m, t, r))  # type: ignore[misc]
                     if google_key
                     else None
                 ),
@@ -398,7 +400,7 @@ class LLMFactory:
                 active=bool(google_key),
                 supported_models=SUPPORTED_GEMINI_MODELS,
                 builder=(
-                    (lambda m, t, r, k=google_key: _build_google_model(k, m, t, r))
+                    (lambda m, t, r, k=google_key: _build_google_model(k, m, t, r))  # type: ignore[misc]
                     if google_key
                     else None
                 ),
@@ -412,7 +414,7 @@ class LLMFactory:
                 active=bool(groq_key),
                 supported_models=SUPPORTED_GROQ_MODELS,
                 builder=(
-                    (lambda m, t, r, k=groq_key: _build_groq_model(k, m, t, r))
+                    (lambda m, t, r, k=groq_key: _build_groq_model(k, m, t, r))  # type: ignore[misc]
                     if groq_key
                     else None
                 ),
@@ -426,7 +428,7 @@ class LLMFactory:
                 active=bool(nvidia_key),
                 supported_models=SUPPORTED_NVIDIA_MODELS,
                 builder=(
-                    (lambda m, t, r, k=nvidia_key: _build_nvidia_model(k, m, t, r))
+                    (lambda m, t, r, k=nvidia_key: _build_nvidia_model(k, m, t, r))  # type: ignore[misc]
                     if nvidia_key
                     else None
                 ),
@@ -524,12 +526,12 @@ class LLMFactory:
                 # include_raw=True exposes the AIMessage (usage_metadata) for token
                 # accounting; models that reject the kwarg fall back to plain parsing.
                 try:
-                    target_runnable = base_model.with_structured_output(
+                    target_runnable = base_model.with_structured_output(  # type: ignore[attr-defined]
                         schema, include_raw=True
                     )
                     raw_mode = True
                 except TypeError:
-                    target_runnable = base_model.with_structured_output(schema)
+                    target_runnable = base_model.with_structured_output(schema)  # type: ignore[attr-defined]
                     raw_mode = False
             else:
                 target_runnable = base_model
@@ -586,7 +588,7 @@ class LLMFactory:
                         if schema is not None:
                             validated = _validate_structured(raw, schema)
                         else:
-                            validated = _extract_text_and_validate(raw)
+                            validated = _extract_text_and_validate(raw)  # type: ignore[assignment]
 
                         call_state["provider_used"] = provider_name
                         call_state["model_used"] = model_name

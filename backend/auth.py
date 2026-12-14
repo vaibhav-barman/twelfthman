@@ -6,7 +6,7 @@ of the seeded demo users. The user id used everywhere else comes from the verifi
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import jwt
 from fastapi import Depends, HTTPException
@@ -30,7 +30,7 @@ def _unauthorized(detail: str) -> HTTPException:
 
 def create_access_token(user_id: str, role: str = "user") -> TokenResponse:
     settings = get_settings()
-    issued = datetime.now(timezone.utc)
+    issued = datetime.now(UTC)
     expires = issued + timedelta(minutes=settings.jwt_ttl_minutes)
     payload = {
         "sub": user_id,

@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from enum import Enum
 from datetime import date, datetime
+from enum import Enum
 from typing import Any, Literal
 
 from pydantic import BaseModel as _PydanticBase
@@ -95,12 +95,12 @@ class Player(BaseModel):
     is_captain: bool = False
     is_vice_captain: bool = False
 
-    @computed_field
+    @computed_field  # type: ignore[prop-decorator]
     @property
     def composite_score(self) -> float:
         return round(self.venue_avg + self.recent_form_avg, 2)
 
-    @computed_field
+    @computed_field  # type: ignore[prop-decorator]
     @property
     def is_flagged(self) -> bool:
         return self.playing_xi_status != PlayingXIStatus.CONFIRMED
@@ -276,7 +276,7 @@ class Contest(BaseModel):
     spots_filled: int = Field(ge=0)
     max_entries_per_user: int = Field(ge=1)
 
-    @computed_field
+    @computed_field  # type: ignore[prop-decorator]
     @property
     def spots_left(self) -> int:
         return max(0, self.spots_total - self.spots_filled)

@@ -12,7 +12,6 @@ from langchain_core.messages import AIMessage
 from langchain_core.runnables import RunnableLambda
 from pydantic import BaseModel
 
-from backend.tests.auth_util import login
 from backend.agent_graph import ReadOnlyEngineView, TwelfthmanAgentGraph, heuristic_route_intent
 from backend.fantasy_engine import FantasyEngine
 from backend.llm_factory import LLMFactory, ProviderSpec
@@ -27,6 +26,7 @@ from backend.models import (
 from backend.rag_pipeline import HybridRagPipeline
 from backend.semantic_cache import SemanticCache
 from backend.telemetry import MetricsStore, request_scope, reset_metrics_store
+from backend.tests.auth_util import login
 
 PRIMARY = "gemini-4-hydrogen"
 FAST = "gemini-3.5-flash-lite"
