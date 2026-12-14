@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from dotenv import load_dotenv
 from pydantic import Field
@@ -102,6 +103,13 @@ class Settings(BaseSettings):
         default=False, alias="LONG_TERM_MEMORY_ENABLED"
     )
 
+    # Compliance by design (see docs/specs/compliance.md)
+    data_provider: Literal["synthetic"] = Field(default="synthetic", alias="DATA_PROVIDER")
+    operator_adapter: Literal["mock"] = Field(default="mock", alias="OPERATOR_ADAPTER")
+    approval_token_ttl_seconds: int = Field(
+        default=300, ge=1, alias="APPROVAL_TOKEN_TTL_SECONDS"
+    )
+
     @property
     def resolved_google_api_key(self) -> str | None:
         """Accept either GOOGLE_API_KEY or GEMINI_API_KEY seamlessly."""
@@ -133,6 +141,10 @@ class Settings(BaseSettings):
     @property
     def pricing_file(self) -> Path:
         return BACKEND_DIR / "pricing.json"
+
+    @property
+    def compliance_config_file(self) -> Path:
+        return BACKEND_DIR / "compliance.json"
 
     @property
     def policies_dir(self) -> Path:

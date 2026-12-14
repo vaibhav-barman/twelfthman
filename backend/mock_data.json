@@ -5,6 +5,7 @@
     "state": "TX",
     "state_name": "Texas",
     "kyc_verified": true,
+    "date_of_birth": "1999-03-15",
     "wallet_balance": 45.0,
     "active_contest": "Mega Head-to-Head ($10 Entry)",
     "contest_entry_fee": 10.0
