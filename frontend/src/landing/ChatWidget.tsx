@@ -13,6 +13,8 @@ import { ApiError, api, isUnreachable } from '../api'
 import type { BookingProposal, CaptainPickResult, RagTrace } from '../types'
 import { CaptainPickCard } from '../components/CaptainPickCard'
 import { StepIndicator } from '../components/StepIndicator'
+import { getSession } from '../auth'
+import { Login } from '../components/Login'
 import { useChatStream } from '../useChatStream'
 import { BookingConfirmCard, type CardStatus } from './BookingConfirmCard'
 import { Mark } from './Mark'
@@ -77,6 +79,8 @@ export const ChatWidget = forwardRef<ChatWidgetHandle, { matchDay: MatchDay }>(
     const [draft, setDraft] = useState('')
     const [messages, setMessages] = useState<Message[]>([])
     const [sending, setSending] = useState(false)
+    // Message held back until the visitor logs in.
+    const [loginFor, setLoginFor] = useState<string | null>(null)
     const [cardStatus, setCardStatus] = useState<Record<string, CardStatus>>({})
     const [cardErrors, setCardErrors] = useState<Record<string, string>>({})
     const [busy, setBusy] = useState<{ id: string; action: 'confirm' | 'cancel' } | null>(null)
@@ -110,6 +114,11 @@ export const ChatWidget = forwardRef<ChatWidgetHandle, { matchDay: MatchDay }>(
       async (raw: string) => {
         const text = raw.trim()
         if (!text || sendingRef.current) return
+        if (!getSession()) {
+          setDraft('')
+          setLoginFor(text)
+          return
+        }
         const started = epoch.current
         sendingRef.current = true
         setSending(true)
@@ -393,7 +402,18 @@ export const ChatWidget = forwardRef<ChatWidgetHandle, { matchDay: MatchDay }>(
               aria-label="Conversation"
               className="scroll-thin relative flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 py-4 text-sm leading-relaxed"
             >
-              {messages.length === 0 && (
+              {loginFor !== null && (
+                <Login
+                  message="Log in as a demo user to chat. Your message will be sent right after."
+                  onLoggedIn={() => {
+                    const pending = loginFor
+                    setLoginFor(null)
+                    void send(pending)
+                  }}
+                />
+              )}
+
+              {messages.length === 0 && loginFor === null && (
                 <div className="flex min-h-full flex-col justify-end gap-4">
                   <div>
                     <p className="text-xl font-bold leading-snug tracking-tight">

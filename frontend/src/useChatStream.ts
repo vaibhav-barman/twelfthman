@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ApiError, DEMO_USER_ID, api, streamChat } from './api'
+import { ApiError, api, streamChat } from './api'
 import type { ChatResponse, StreamStepEvent } from './types'
 
 const SESSION_KEY = 'twelfthman.session_id'
@@ -46,7 +46,7 @@ export function useChatStream() {
   }, [])
 
   const send = useCallback(
-    async (message: string, userId: string = DEMO_USER_ID): Promise<ChatResponse | null> => {
+    async (message: string): Promise<ChatResponse | null> => {
       abortRef.current?.abort()
       const controller = new AbortController()
       abortRef.current = controller
@@ -57,7 +57,7 @@ export function useChatStream() {
       setError(null)
       setLoading(true)
 
-      const req = { message, user_id: userId, session_id: sessionId }
+      const req = { message, session_id: sessionId }
       try {
         let res: ChatResponse
         try {

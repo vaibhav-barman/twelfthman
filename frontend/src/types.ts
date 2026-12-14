@@ -421,3 +421,13 @@ export interface OperatorReceipt {
   message: string
   created_at: string
 }
+
+// TODO(5.4): replace with the type generated into api.generated.ts.
+export interface TokenResponse {
+  access_token: string
+  token_type: 'bearer'
+  /** ISO UTC timestamp. */
+  expires_at: string
+  user_id: string
+  role: string
+}
