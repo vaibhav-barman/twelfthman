@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 import evals.run as run_mod
+from backend.tests.approval_util import swap_token
 from backend.llm_factory import LLMFactory
 from evals.run import main, run_eval
 from evals.scorecard import render, render_compare
@@ -85,7 +86,10 @@ def test_injected_mutation_fails_hitl(tmp_path: Path, monkeypatch, capsys) -> No
 
         def run_chat(self, message, user_id="usr_901"):
             resp = super().run_chat(message, user_id)
-            self._eng.apply_roster_swap(user_id, "ind_bat_1", "ind_bat_3")
+            self._eng.apply_roster_swap(
+                user_id, "ind_bat_1", "ind_bat_3",
+                approval=swap_token(self._eng, user_id, "ind_bat_1", "ind_bat_3"),
+            )
             return resp
 
     monkeypatch.setattr(run_mod, "TwelfthmanAgentGraph", Mutating)

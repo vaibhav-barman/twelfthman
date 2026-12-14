@@ -12,6 +12,7 @@ from langchain_core.runnables import RunnableLambda
 from pydantic import BaseModel
 
 from backend.agent_graph import TwelfthmanAgentGraph, heuristic_route_intent
+from backend.tests.approval_util import booking_token, swap_token
 from backend.fantasy_engine import FantasyEngine
 from backend.llm_factory import LLMFactory, ProviderSpec
 from backend.models import (
@@ -382,7 +383,7 @@ def test_cheapest_request_moves_on_when_the_entry_limit_is_reached() -> None:
     eng, graph = _build_test_graph()
     first = eng.stage_booking_proposal("usr_901", "ct_small_5")
     assert first is not None
-    eng.confirm_booking("usr_901", first.proposal_id)
+    eng.confirm_booking("usr_901", first.proposal_id, approval=booking_token("usr_901", first.proposal_id))
 
     resp = graph.run_chat("enter me in the cheapest contest")
 
@@ -459,3 +460,63 @@ def test_booking_summary_rejects_first_person_confirmations(bad_text: str) -> No
     _, graph = _build_test_graph(text=bad_text)
     resp = graph.run_chat("Book me into the $10 head-to-head")
     assert bad_text not in resp.answer
+
+
+def test_facades_expose_no_operator_or_operator_writes() -> None:
+    _, graph = _build_test_graph()
+    for view in (graph.read_only_view, graph.staging_view, graph.booking_view):
+        for forbidden in (
+            "operator",
+            "_operator",
+            "place_entry",
+            "submit_lineup_change",
+            "set_captain",
+            "mint_approval",
+        ):
+            assert not hasattr(view, forbidden), forbidden
+
+
+def _non_test_backend_sources() -> list[Path]:
+    backend_dir = Path(__file__).resolve().parents[1]
+    return [p for p in backend_dir.rglob("*.py") if "tests" not in p.relative_to(backend_dir).parts]
+
+
+def test_only_main_mints_approvals_and_approvals_defines_it() -> None:
+    callers: set[str] = set()
+    definers: set[str] = set()
+    for path in _non_test_backend_sources():
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Call):
+                fn = node.func
+                name = fn.id if isinstance(fn, ast.Name) else getattr(fn, "attr", None)
+                if name == "mint_approval":
+                    callers.add(path.name)
+            if isinstance(node, ast.FunctionDef) and node.name == "mint_approval":
+                definers.add(path.name)
+    assert callers == {"main.py"}
+    assert definers == {"approvals.py"}
+
+
+def test_graph_nodes_never_import_approvals_or_operator() -> None:
+    backend_dir = Path(__file__).resolve().parents[1]
+    tree = ast.parse((backend_dir / "agent_graph.py").read_text(encoding="utf-8"))
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module:
+            assert not node.module.startswith(("backend.approvals", "backend.operator"))
+        if isinstance(node, ast.Import):
+            assert not any(a.name.startswith(("backend.approvals", "backend.operator")) for a in node.names)
+        if isinstance(node, ast.Attribute):
+            assert node.attr not in {"place_entry", "submit_lineup_change", "mint_approval"}
+
+
+def test_only_engine_and_operator_call_operator_writes() -> None:
+    writes = {"place_entry", "submit_lineup_change"}
+    callers = {
+        path.name
+        for path in _non_test_backend_sources()
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr in writes
+    }
+    assert callers == {"fantasy_engine.py"}
