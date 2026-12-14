@@ -9,13 +9,13 @@ import type {
   MetricsResponse,
   StreamErrorEvent,
   StreamStepEvent,
+  TokenResponse,
   TossEventResponse,
 } from './types'
 import { createSseParser } from './sse'
+import { clearSession, getSession, setSession } from './auth'
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? ''
-
-export const DEMO_USER_ID = 'usr_901'
 
 export class ApiError extends Error {
   constructor(
@@ -36,16 +36,28 @@ export function isUnreachable(err: unknown): boolean {
   return err instanceof TypeError
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+function authHeaders(): Record<string, string> {
+  const session = getSession()
+  return session ? { Authorization: `Bearer ${session.access_token}` } : {}
+}
+
+/** A 401 means the token is missing or expired: drop it so the app returns to login. */
+function handleUnauthorized(status: number, isLogin: boolean) {
+  if (status === 401 && !isLogin) clearSession()
+}
+
+async function request<T>(path: string, init?: RequestInit, isLogin = false): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, {
+    ...init,
     headers: {
       'Content-Type': 'application/json',
+      ...authHeaders(),
       ...(init?.headers ?? {}),
     },
-    ...init,
   })
 
   if (!res.ok) {
+    handleUnauthorized(res.status, isLogin)
     let message = `Request failed (${res.status})`
     let errorCode: string | null = null
     let detail: string | null = null
@@ -68,17 +80,27 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return res.json() as Promise<T>
 }
 
-function post<T>(path: string, body?: unknown): Promise<T> {
-  return request<T>(path, {
-    method: 'POST',
-    body: body === undefined ? undefined : JSON.stringify(body),
-  })
+function post<T>(path: string, body?: unknown, isLogin = false): Promise<T> {
+  return request<T>(
+    path,
+    {
+      method: 'POST',
+      body: body === undefined ? undefined : JSON.stringify(body),
+    },
+    isLogin,
+  )
+}
+
+/** Demo login: stores the returned session (sessionStorage) and returns it. */
+export async function login(userId: string): Promise<TokenResponse> {
+  const token = await post<TokenResponse>('/api/v1/auth/demo-login', { user_id: userId }, true)
+  setSession(token)
+  return token
 }
 
 /** Mirrors backend `ChatRequest` (not in types.ts). */
 export interface ChatRequest {
   message: string
-  user_id?: string
   session_id?: string
 }
 
@@ -94,12 +116,17 @@ export async function streamChat(
 ): Promise<ChatResponse> {
   const res = await fetch(`${API_BASE}/api/v1/chat/stream`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'text/event-stream',
+      ...authHeaders(),
+    },
     body: JSON.stringify(req),
     signal,
   })
 
   if (!res.ok) {
+    handleUnauthorized(res.status, false)
     let message = `Request failed (${res.status})`
     let detail: string | null = null
     try {
@@ -171,16 +198,14 @@ export const api = {
       proposalId ? { proposal_id: proposalId } : {},
     ),
   sendChat: (message: string) =>
-    post<ChatResponse>('/api/v1/chat', { message, user_id: DEMO_USER_ID }),
+    post<ChatResponse>('/api/v1/chat', { message }),
   chat: (req: ChatRequest) => post<ChatResponse>('/api/v1/chat', req),
   confirmBooking: (proposalId: string) =>
     post<BookingActionResponse>('/api/v1/confirm-booking', {
-      user_id: DEMO_USER_ID,
       proposal_id: proposalId,
     }),
   cancelBooking: (proposalId: string) =>
     post<BookingActionResponse>('/api/v1/cancel-booking', {
-      user_id: DEMO_USER_ID,
       proposal_id: proposalId,
     }),
   resetDemo: () => post<AppStateResponse>('/api/v1/reset'),

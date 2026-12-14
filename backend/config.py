@@ -2,14 +2,21 @@
 
 from __future__ import annotations
 
+import logging
 import os
+import secrets
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
 from dotenv import load_dotenv
-from pydantic import Field
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+logger = logging.getLogger(__name__)
+
+# Generated once per process; used only when JWT_SECRET is unset outside prod.
+_EPHEMERAL_JWT_SECRET = secrets.token_urlsafe(48)
 
 BACKEND_DIR = Path(__file__).resolve().parent
 PROJECT_ROOT = BACKEND_DIR.parent
@@ -109,6 +116,57 @@ class Settings(BaseSettings):
     approval_token_ttl_seconds: int = Field(
         default=300, ge=1, alias="APPROVAL_TOKEN_TTL_SECONDS"
     )
+
+    # App readiness (see docs/specs/app-readiness.md)
+    app_env: Literal["dev", "test", "prod"] = Field(default="dev", alias="APP_ENV")
+    jwt_secret: SecretStr | None = Field(default=None, alias="JWT_SECRET")
+    jwt_algorithm: Literal["HS256"] = Field(default="HS256", alias="JWT_ALGORITHM")
+    jwt_ttl_minutes: int = Field(default=60, ge=1, alias="JWT_TTL_MINUTES")
+    webhook_secret: SecretStr | None = Field(default=None, alias="WEBHOOK_SECRET")
+    rate_limit_enabled: bool = Field(default=True, alias="RATE_LIMIT_ENABLED")
+    rate_limit_chat: str = Field(default="20/minute", alias="RATE_LIMIT_CHAT")
+    rate_limit_login: str = Field(default="10/minute", alias="RATE_LIMIT_LOGIN")
+    rate_limit_default: str = Field(default="120/minute", alias="RATE_LIMIT_DEFAULT")
+    demo_admin_login_enabled: bool | None = Field(
+        default=None, alias="DEMO_ADMIN_LOGIN_ENABLED"
+    )
+    # Origin of the API when the SPA is served from elsewhere; added to the CSP connect-src.
+    api_base_url: str | None = Field(default=None, alias="API_BASE_URL")
+
+    @model_validator(mode="after")
+    def _reject_wildcard_cors_in_prod(self) -> "Settings":
+        if self.app_env == "prod" and "*" in self.cors_origin_list:
+            raise ValueError("CORS_ORIGINS must not contain '*' when APP_ENV=prod")
+        return self
+
+    @property
+    def is_prod(self) -> bool:
+        return self.app_env == "prod"
+
+    @property
+    def demo_admin_login_allowed(self) -> bool:
+        """Explicit setting wins; otherwise True in dev/test and False in prod."""
+        if self.demo_admin_login_enabled is not None:
+            return self.demo_admin_login_enabled
+        return not self.is_prod
+
+    def resolved_jwt_secret(self) -> str:
+        """Return the signing secret. Prod requires JWT_SECRET; dev/test get an ephemeral one."""
+        raw = self.jwt_secret.get_secret_value().strip() if self.jwt_secret else ""
+        if raw:
+            return raw
+        if self.is_prod:
+            raise RuntimeError("JWT_SECRET must be set when APP_ENV=prod")
+        logger.warning(
+            "JWT_SECRET is not set; using an ephemeral per-process secret "
+            "(tokens become invalid on restart)"
+        )
+        return _EPHEMERAL_JWT_SECRET
+
+    def effective_webhook_secret(self) -> str | None:
+        """Webhook HMAC secret, or None when unset or blank."""
+        raw = self.webhook_secret.get_secret_value().strip() if self.webhook_secret else ""
+        return raw or None
 
     @property
     def resolved_google_api_key(self) -> str | None:

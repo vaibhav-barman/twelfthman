@@ -122,7 +122,7 @@ def test_demo_chips_1_to_3_route_to_read_only_qa_and_never_mutate_roster(chip: s
     assert resp.mode_badge == "Read-Only Q&A Mode"
     assert resp.proposal is None
     assert resp.roster_mutated is False
-    assert eng.pending_proposal is None
+    assert eng.get_pending_proposal("usr_901") is None
     after_ids = [p.id for p in eng.get_roster_state("usr_901").players]
     assert after_ids == before_ids
 
@@ -220,7 +220,7 @@ def test_booking_commands_stage_a_proposal_and_write_nothing(
     assert "Confirm booking" in resp.answer
     assert resp.proposal is None
     assert resp.roster_mutated is False
-    assert eng.pending_booking == resp.booking_proposal
+    assert eng.get_pending_booking("usr_901") == resp.booking_proposal
     assert _money_snapshot(eng) == before
 
 
@@ -244,7 +244,7 @@ def test_booking_questions_stay_read_only(message: str) -> None:
     resp = graph.run_chat(message)
     assert resp.mode == IntentMode.READ_ONLY_QA
     assert resp.booking_proposal is None
-    assert eng.pending_booking is None
+    assert eng.get_pending_booking("usr_901") is None
 
 
 @pytest.mark.parametrize(
@@ -314,7 +314,7 @@ def test_open_contests_question_is_a_deterministic_read_only_listing() -> None:
         for contest in eng.list_contests():
             assert contest.name in resp.answer
         assert "$45.00" in resp.answer
-    assert eng.pending_booking is None
+    assert eng.get_pending_booking("usr_901") is None
 
 
 def test_contest_rule_questions_still_use_policy_rag() -> None:
@@ -329,7 +329,7 @@ def test_unaffordable_contest_explains_shortfall_and_suggests_cheaper() -> None:
 
     assert resp.mode == IntentMode.ACTION_PROPOSAL
     assert resp.booking_proposal is None
-    assert eng.pending_booking is None
+    assert eng.get_pending_booking("usr_901") is None
     assert "$5.00" in resp.answer  # shortfall
     assert "Mega Contest" in resp.answer  # cheaper eligible suggestion
     assert "High Roller" in resp.answer
@@ -343,7 +343,7 @@ def test_missing_contest_is_never_substituted(message: str) -> None:
     resp = graph.run_chat(message)
 
     assert resp.booking_proposal is None
-    assert eng.pending_booking is None
+    assert eng.get_pending_booking("usr_901") is None
     for contest in eng.list_contests():
         assert contest.name in resp.answer
 
@@ -358,7 +358,7 @@ def test_llm_contest_hint_cannot_override_the_users_words() -> None:
     eng, graph = _build_test_graph(classification=hinted)
     resp = graph.run_chat("book me into the $100 contest")
     assert resp.booking_proposal is None
-    assert eng.pending_booking is None
+    assert eng.get_pending_booking("usr_901") is None
 
 
 def test_ambiguous_request_stages_a_sensible_default_and_says_why() -> None:
@@ -441,7 +441,7 @@ def test_paid_requests_never_fall_back_to_a_free_contest(message: str) -> None:
     resp = graph.run_chat(message)
 
     assert resp.booking_proposal is None
-    assert eng.pending_booking is None
+    assert eng.get_pending_booking("usr_901") is None
     assert "not available in WA" in resp.answer
     assert "Free Practice" in resp.answer  # offered, not staged
 

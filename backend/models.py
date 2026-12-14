@@ -4,9 +4,18 @@ from __future__ import annotations
 
 from enum import Enum
 from datetime import date, datetime
-from typing import Literal
+from typing import Any, Literal
 
-from pydantic import BaseModel, Field, computed_field
+from pydantic import BaseModel as _PydanticBase
+from pydantic import ConfigDict, Field, computed_field
+
+
+class BaseModel(_PydanticBase):
+    """Project base model. Fields with defaults are always present in responses, so the
+    serialization (response) JSON schema marks them required; this keeps the generated
+    frontend types free of spurious optionals."""
+
+    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
 
 
 class PlayerRole(str, Enum):
@@ -544,36 +553,51 @@ class MetricsResponse(BaseModel):
     pricing_note: str = "Costs are estimates from backend/pricing.json"
 
 
+PLAYER_ID_PATTERN = r"^[a-z]{3}_[a-z]{2,4}_\d{1,2}$"
+CONTEST_ID_PATTERN = r"^ct_[a-z0-9_]{1,32}$"
+PROPOSAL_ID_PATTERN = r"^(prop|book)_[0-9a-f]{8}$"
+USER_ID_PATTERN = r"^usr_\d{3,6}$"
+SESSION_ID_PATTERN = r"^[A-Za-z0-9_-]{8,64}$"
+
+
+def _deprecated_user_id() -> Any:
+    return Field(
+        default=None,
+        pattern=USER_ID_PATTERN,
+        max_length=16,
+        description="Deprecated and ignored: the user comes from the bearer token.",
+        json_schema_extra={"deprecated": True},
+    )
+
+
 class TossWebhookRequest(BaseModel):
-    player_id: str
+    player_id: str = Field(max_length=16, pattern=PLAYER_ID_PATTERN)
     status: PlayingXIStatus
-    reason: str | None = None
-    user_id: str = "usr_901"
+    reason: str | None = Field(default=None, max_length=200)
+    user_id: str | None = _deprecated_user_id()
 
 
 class ApproveSwapRequest(BaseModel):
-    user_id: str = "usr_901"
-    proposal_id: str | None = None
-    out_player_id: str | None = None
-    in_player_id: str | None = None
+    user_id: str | None = _deprecated_user_id()
+    proposal_id: str | None = Field(default=None, max_length=13, pattern=PROPOSAL_ID_PATTERN)
+    out_player_id: str | None = Field(default=None, max_length=16, pattern=PLAYER_ID_PATTERN)
+    in_player_id: str | None = Field(default=None, max_length=16, pattern=PLAYER_ID_PATTERN)
 
 
 class ConfirmBookingRequest(BaseModel):
-    user_id: str = "usr_901"
-    proposal_id: str
+    user_id: str | None = _deprecated_user_id()
+    proposal_id: str = Field(max_length=13, pattern=PROPOSAL_ID_PATTERN)
 
 
 class CancelBookingRequest(BaseModel):
-    user_id: str = "usr_901"
-    proposal_id: str | None = None
+    user_id: str | None = _deprecated_user_id()
+    proposal_id: str | None = Field(default=None, max_length=13, pattern=PROPOSAL_ID_PATTERN)
 
 
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=1500)
-    user_id: str = "usr_901"
-    session_id: str | None = Field(
-        default=None, min_length=8, max_length=64, pattern=r"^[A-Za-z0-9_-]+$"
-    )
+    user_id: str | None = _deprecated_user_id()
+    session_id: str | None = Field(default=None, min_length=8, max_length=64, pattern=SESSION_ID_PATTERN)
 
 
 class StreamStep(str, Enum):
@@ -661,3 +685,60 @@ class BookingActionResponse(BaseModel):
     success: bool
     confirmation_message: str
     state: AppStateResponse
+
+
+# --- Auth (task 5.1) ---
+
+
+class ErrorResponse(BaseModel):
+    detail: str
+    code: str | None = None
+
+
+class ActionErrorDetail(BaseModel):
+    error_code: str
+    message: str
+
+
+class ActionErrorResponse(BaseModel):
+    """Error body of the approve/confirm/cancel routes: `detail` is an object, not a string."""
+
+    detail: ActionErrorDetail
+
+
+class ValidationErrorItem(BaseModel):
+    loc: list[str | int]
+    msg: str
+    type: str
+
+
+class ValidationErrorResponse(BaseModel):
+    """422 body of the signed webhook (same shape FastAPI emits for validated bodies)."""
+
+    detail: list[ValidationErrorItem]
+
+
+class AuthUser(BaseModel):
+    user_id: str
+    role: Literal["user", "admin"] = "user"
+
+
+class TokenClaims(BaseModel):
+    sub: str
+    role: Literal["user", "admin"] = "user"
+    iat: int
+    exp: int
+    iss: str
+
+
+class TokenResponse(BaseModel):
+    access_token: str
+    token_type: Literal["bearer"] = "bearer"
+    expires_at: datetime
+    user_id: str
+    role: Literal["user", "admin"]
+
+
+class DemoLoginRequest(BaseModel):
+    user_id: Literal["usr_901", "usr_902"]
+    role: Literal["user", "admin"] = "user"

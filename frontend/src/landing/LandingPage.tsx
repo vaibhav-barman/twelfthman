@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowRight, ArrowUpRight, Plus } from 'lucide-react'
 import { api } from '../api'
+import { useSession } from '../auth'
+import { InstallButton } from '../components/InstallButton'
 import type { Contest, ContestEntry } from '../types'
 import { ChatWidget, type ChatWidgetHandle } from './ChatWidget'
 import { FieldPlot } from './FieldPlot'
@@ -110,6 +112,7 @@ function ContestRow({
 export function LandingPage() {
   const compliance = useComplianceConfig()
   const matchDay = useMatchDay()
+  const session = useSession()
   const { snapshot, loading, error, refresh, apply } = matchDay
   const chat = useRef<ChatWidgetHandle>(null)
   const lockSeconds = useLockSeconds(snapshot)
@@ -161,6 +164,7 @@ export function LandingPage() {
           <a href="#how" className="hidden text-tm-muted hover:text-tm-ink sm:block">
             How it works
           </a>
+          <InstallButton />
           <a href="/dashboard" className="flex items-center gap-1 hover:text-tm-accent">
             Open dashboard
             <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
@@ -282,6 +286,14 @@ export function LandingPage() {
             </div>
 
             <div>
+              {!session && (
+                <p
+                  role="status"
+                  className="mb-4 rounded-2xl bg-tm-mist px-5 py-4 text-sm font-semibold text-tm-muted"
+                >
+                  Log in to see live match data. Ask the chat a question and it will prompt you.
+                </p>
+              )}
               {error && (
                 <div
                   role="alert"

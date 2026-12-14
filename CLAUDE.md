@@ -41,7 +41,7 @@ docker build -t twelfthman . && docker run --rm -p 8000:8000 --env-file .env twe
 
 ## Architecture
 
-Request flow: UI → `/api/v1/*` (`backend/main.py`) → `TwelfthmanAgentGraph` (`backend/agent_graph.py`) → either the RAG pipeline (`backend/rag_pipeline.py`) or the deterministic engine (`backend/fantasy_engine.py`), with every LLM call going through `LLMFactory` (`backend/llm_factory.py`). All Pydantic schemas (API, engine, router, RAG) live in `backend/models.py`; frontend mirrors them by hand in `frontend/src/types.ts`, so keep the two in sync.
+Request flow: UI → `/api/v1/*` (`backend/main.py`) → `TwelfthmanAgentGraph` (`backend/agent_graph.py`) → either the RAG pipeline (`backend/rag_pipeline.py`) or the deterministic engine (`backend/fantasy_engine.py`), with every LLM call going through `LLMFactory` (`backend/llm_factory.py`). All Pydantic schemas (API, engine, router, RAG) live in `backend/models.py`; the schema is dumped to `docs/openapi.json` and `frontend/src/api.generated.ts` is generated from it, so after changing a model or route run `make openapi && make types` and commit both (`backend/tests/test_openapi.py` fails on a stale schema). `frontend/src/types.ts` aliases the generated types and hand-writes only SSE event payloads and UI-only shapes.
 
 ### Invariants to preserve
 

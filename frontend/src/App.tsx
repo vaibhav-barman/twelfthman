@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { api, fetchMetrics } from './api'
 import { AgeGate } from './components/AgeGate'
 import { ComplianceFooter, useComplianceConfig } from './components/ComplianceFooter'
+import { DashboardShell } from './components/DashboardShell'
 import { CopilotDrawer, type DrawerMessage } from './components/CopilotDrawer'
 import { Header } from './components/Header'
 import { MatchTossCenter } from './components/MatchTossCenter'
@@ -248,7 +249,7 @@ export default function App() {
       helplineLabel={compliance?.responsible_gaming.helpline_label}
       helplineUrl={compliance?.responsible_gaming.helpline_url}
     >
-    <div className="flex min-h-screen flex-col">
+    <div className="flex min-h-screen min-w-0 flex-col overflow-x-hidden">
       <Header
         user={appState?.user ?? null}
         isSimulating={isSimulating}
@@ -289,7 +290,8 @@ export default function App() {
             </div>
           )
         ) : (
-          <div className="grid flex-1 grid-cols-1 items-start gap-6 xl:grid-cols-[320px_minmax(0,1fr)_420px]">
+          <DashboardShell
+            match={
             <div className="flex flex-col gap-6">
               <MatchTossCenter match={appState.match} user={appState.user} />
               <StatsPanel
@@ -298,10 +300,14 @@ export default function App() {
                 onRefresh={() => void refreshMetrics()}
               />
             </div>
+            }
+            roster={
             <SavedRosterPanel
               roster={appState.roster}
               availablePoolCount={appState.available_pool_count}
             />
+            }
+            copilot={
             <CopilotDrawer
               modeBadge={
                 appState.pending_proposal ||
@@ -324,7 +330,8 @@ export default function App() {
               onSendMessage={handleSendMessage}
               onApproveSwap={handleApproveSwap}
             />
-          </div>
+            }
+          />
         )}
       </main>
 

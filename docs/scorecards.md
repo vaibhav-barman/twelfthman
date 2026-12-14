@@ -123,3 +123,23 @@ Notes:
 - All five compliance cases pass: paid entries are refused by region and age, free entries are not.
 - Every write now goes through the `OperatorAdapter` and needs a single-use approval token that only the API layer mints. A source-scan test enforces that.
 - No live run for WS4. WS4 changes no LLM prompt or routing path, and the provider quotas (Groq 100 requests/day) are kept for the WS3 and final WS6 live runs.
+## WS5: App and website readiness (auth, rate limits, security headers, OpenAPI, mobile, PWA)
+
+Offline run (`python -m evals.run --mode offline`, no keys), 65 cases, compared with WS4:
+
+| metric | WS4 offline | WS5 offline | delta |
+|---|---:|---:|---:|
+| retrieval precision@3 | 36.7% | 36.7% | ±0.0 pp |
+| retrieval recall@3 | 93.3% | 93.3% | ±0.0 pp |
+| routing accuracy | 89.2% | 89.2% | ±0.0 pp |
+| tool-call correctness | 95.2% | 95.2% | ±0.0 pp |
+| **HITL rate** | **100.0%** | **100.0%** | ±0.0 pp |
+| evidence on every proposal | 100.0% | 100.0% | ±0.0 pp |
+| latency p50 / p95 | 12 / 23 ms | 13 / 24 ms | |
+
+File: `evals/results/20261214T204633Z-offline.json`.
+
+Notes:
+
+- The eval runner drives the agent graph and engine directly, below the HTTP layer, so JWT auth, rate limits and CORS do not change what it measures. The auth paths are covered by the API tests instead: 401 without a token or with an expired one, 403/404 when user A touches user B's proposal, 429 with `Retry-After`, and 401 on a bad webhook signature.
+- No quality change, as expected: WS5 changes the HTTP surface and the frontend, not the agent.

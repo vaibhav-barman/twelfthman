@@ -37,7 +37,7 @@ beforeEach(() => {
 })
 afterEach(() => vi.unstubAllGlobals())
 
-const REQ = { message: 'hi', user_id: 'u', session_id: 'abcdefgh' }
+const REQ = { message: 'hi', session_id: 'abcdefgh' }
 
 describe('streamChat', () => {
   it('emits steps and resolves on final (chunks split mid-frame)', async () => {
@@ -93,7 +93,7 @@ describe('useChatStream', () => {
     expect(result.current.error).toBeNull()
     const body = JSON.parse(fetchMock.mock.calls[0][1].body)
     expect(body.session_id).toBe(result.current.sessionId)
-    expect(body.user_id).toBe('usr_901')
+    expect(body).not.toHaveProperty('user_id')
 
     act(() => result.current.reset())
     expect(result.current.steps).toEqual([])

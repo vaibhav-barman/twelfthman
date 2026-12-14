@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
+from backend.tests.auth_util import login
 from backend.fantasy_engine import FantasyEngine
 from backend.main import create_app
 from backend.telemetry import MetricsStore
@@ -49,7 +50,7 @@ def _client(cache: bool = False, store: MetricsStore | None = None):
     app = create_app(
         fantasy_engine=eng, agent_graph=graph, llm_factory=graph._llm, metrics_store=store
     )
-    return TestClient(app), graph, eng
+    return login(TestClient(app)), graph, eng
 
 
 def _stream(client: TestClient, **body: Any) -> list[tuple[str, Any]]:
@@ -127,7 +128,7 @@ def test_error_after_steps_ends_stream_with_single_error() -> None:
 
 def test_session_id_follow_up_remembers_turn_one() -> None:
     g, log, eng = _build()
-    client = TestClient(create_app(fantasy_engine=eng, agent_graph=g, llm_factory=g._llm))
+    client = login(TestClient(create_app(fantasy_engine=eng, agent_graph=g, llm_factory=g._llm)))
     _stream(client, message=Q1, session_id=SID_A)
     log.clear()
     frames = _stream(client, message=Q2, session_id=SID_A)

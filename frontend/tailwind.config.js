@@ -20,6 +20,10 @@ export default {
           'bad-soft': '#FDECEA',
         },
       },
+      spacing: {
+        'safe-top': 'env(safe-area-inset-top)',
+        'safe-bottom': 'env(safe-area-inset-bottom)',
+      },
       fontFamily: {
         landing: ['Schibsted Grotesk', 'ui-sans-serif', 'system-ui', 'sans-serif'],
       },

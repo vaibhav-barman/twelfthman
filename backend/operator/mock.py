@@ -26,17 +26,26 @@ class MockOperator:
 
     def _load(self) -> None:
         snap = copy.deepcopy(self._pristine)
-        uid = snap["user"]["id"]
+        primary = snap["user"]["id"]
         self._contests = {c["id"]: Contest.model_validate(c) for c in snap["contests"]}
-        self._entries = [ContestEntry.model_validate(e) for e in snap["entries"]]
-        self._wallets = {uid: float(snap["user"]["wallet_balance"])}
-        self._lineups = {uid: list(snap["saved_roster_ids"])}
+        # Seed entries belong to the primary user; everything else is keyed by user id.
+        self._entries: dict[str, list[ContestEntry]] = {
+            primary: [ContestEntry.model_validate(e) for e in snap["entries"]]
+        }
+        self._wallets = {primary: float(snap["user"]["wallet_balance"])}
+        self._lineups = {primary: list(snap["saved_roster_ids"])}
         self._captains: dict[str, tuple[str | None, str | None]] = {
-            uid: (
+            primary: (
                 next((p["id"] for p in snap["players"] if p.get("is_captain")), None),
                 next((p["id"] for p in snap["players"] if p.get("is_vice_captain")), None),
             )
         }
+        for extra in snap.get("additional_users", []):
+            uid = extra["user"]["id"]
+            self._entries[uid] = [ContestEntry.model_validate(e) for e in extra.get("entries", [])]
+            self._wallets[uid] = float(extra["user"]["wallet_balance"])
+            self._lineups[uid] = list(extra["saved_roster_ids"])
+            self._captains[uid] = (extra.get("captain_id"), extra.get("vice_captain_id"))
         self.receipts = []
 
     def reset(self) -> None:
@@ -54,7 +63,7 @@ class MockOperator:
 
     def list_entries(self, user_id: str) -> list[ContestEntry]:
         with self._lock:
-            return [e.model_copy(deep=True) for e in self._entries]
+            return [e.model_copy(deep=True) for e in self._entries.get(user_id, [])]
 
     def _receipt(
         self, action: Literal["swap", "booking", "captain"], user_id: str, message: str
@@ -94,7 +103,7 @@ class MockOperator:
                 entry_fee=contest.entry_fee,
                 team_credits_used=team_credits_used,
             )
-            self._entries.append(entry)
+            self._entries.setdefault(user_id, []).append(entry)
             return self._receipt(
                 "booking", user_id, f"entry recorded by operator (mock): {entry.entry_id}"
             )

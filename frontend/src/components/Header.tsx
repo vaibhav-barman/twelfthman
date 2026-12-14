@@ -1,6 +1,8 @@
-import { ArrowLeft, RotateCcw, ShieldCheck, Zap } from 'lucide-react'
+import { ArrowLeft, LogOut, RotateCcw, ShieldCheck, Zap } from 'lucide-react'
+import { clearSession } from '../auth'
 import { money } from '../landing/format'
 import { Mark } from '../landing/Mark'
+import { InstallButton } from './InstallButton'
 import type { UserProfile } from '../types'
 
 interface HeaderProps {
@@ -33,7 +35,7 @@ export function Header({
           </h1>
           <a
             href="/"
-            className="flex items-center gap-1 text-sm font-semibold hover:text-tm-accent"
+            className="flex min-h-11 items-center gap-1 text-sm font-semibold hover:text-tm-accent"
           >
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
             Home
@@ -70,7 +72,8 @@ export function Header({
             </dl>
           )}
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <InstallButton />
             <button
               type="button"
               onClick={onSimulateToss}
@@ -96,6 +99,15 @@ export function Header({
                 aria-hidden="true"
               />
               Reset demo
+            </button>
+
+            <button
+              type="button"
+              onClick={clearSession}
+              className="inline-flex h-11 items-center gap-2 whitespace-nowrap rounded-full px-3 text-sm font-semibold text-tm-muted sm:px-4 transition-colors hover:bg-tm-mist hover:text-tm-ink"
+            >
+              <LogOut className="h-4 w-4" aria-hidden="true" />
+              Log out
             </button>
           </div>
         </div>

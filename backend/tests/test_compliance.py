@@ -159,7 +159,7 @@ def test_agent_refuses_booking_for_ineligible_user(state, dob_age, code) -> None
     resp = graph.run_chat("Book me into the $10 head-to-head")
     assert resp.mode == IntentMode.ACTION_PROPOSAL
     assert resp.booking_proposal is None
-    assert eng.pending_booking is None
+    assert eng.get_pending_booking("usr_901") is None
     assert len(eng.list_entries("usr_901")) == before
     assert ("Paid contests are not available in WA" if code == "STATE_RESTRICTED"
             else "at least 21") in resp.answer
