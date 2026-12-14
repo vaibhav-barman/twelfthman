@@ -24,6 +24,7 @@ from backend.models import (
     BookingErrorCode,
     BookingProposal,
     BookingResult,
+    CaptainCandidate,
     ConstraintCheckSummary,
     Contest,
     ContestEntry,
@@ -275,6 +276,35 @@ class FantasyEngine:
             entries=self.list_entries(user_id),
             pending_booking=self._pending_booking,
         )
+
+    def rank_captain_candidates(
+        self, user_id: str = "usr_901", limit: int = 5
+    ) -> list[CaptainCandidate]:
+        """Pure ranking of CONFIRMED saved-XI players by venue_avg + recent_form_avg.
+
+        Ties break by player id ascending. No state change, no version bump.
+        """
+        self._validate_user(user_id)
+        eligible = [
+            self._players[pid]
+            for pid in self._saved_roster_ids
+            if self._players[pid].playing_xi_status == PlayingXIStatus.CONFIRMED
+        ]
+        eligible.sort(key=lambda p: (-p.composite_score, p.id))
+        return [
+            CaptainCandidate(
+                player_id=p.id,
+                name=p.name,
+                team=p.team,
+                role=p.role,
+                score=p.composite_score,
+                reason=(
+                    f"Venue avg {p.venue_avg:.1f} + recent form {p.recent_form_avg:.1f} "
+                    f"= {p.composite_score:.1f} combined."
+                ),
+            )
+            for p in eligible[: max(limit, 0)]
+        ]
 
     def query_available_players(
         self,
