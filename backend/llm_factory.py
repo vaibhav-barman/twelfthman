@@ -17,7 +17,7 @@ import json
 import logging
 import re
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Generic, Literal, TypeVar
 
 from langchain_core.messages import BaseMessage, SystemMessage
@@ -264,6 +264,8 @@ class LLMFactory:
         self,
         settings: Settings | None = None,
         custom_providers: list[ProviderSpec] | None = None,
+        provider_names: list[str] | None = None,
+        model_override: str | None = None,
     ) -> None:
         self._settings = settings or get_settings()
         self._timeout = max(1.0, float(self._settings.llm_timeout_seconds))
@@ -274,6 +276,15 @@ class LLMFactory:
             self._providers = custom_providers
         else:
             self._providers = self._discover_providers()
+
+        if provider_names is not None:
+            by_name = {p.name: p for p in self._providers}
+            self._providers = [by_name[n] for n in provider_names if n in by_name]
+        if model_override:
+            self._providers = [
+                replace(p, model_id=model_override, fast_model_id=model_override)
+                for p in self._providers
+            ]
 
         self._log_startup_status()
 
