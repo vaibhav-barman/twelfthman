@@ -33,7 +33,12 @@ from backend.models import (
     LlmHealthResponse,
     ProviderHealthItem,
 )
-from backend.resilience import CircuitBreaker, is_retryable_error, retry_call
+from backend.resilience import (
+    CircuitBreaker,
+    ErrorClass,
+    classify_error,
+    retry_call,
+)
 from backend.telemetry import estimate_cost, record_llm_call
 
 # Shared pool so a timed-out (hung) call never blocks failover; the abandoned
@@ -503,7 +508,8 @@ class LLMFactory:
 
         wrapped_runnables: list[Runnable] = []
 
-        for spec, chosen_model_id in specs:
+        for idx, (spec, chosen_model_id) in enumerate(specs):
+            is_last = idx == len(specs) - 1
             assert spec.builder is not None
             cache_key = (spec.name, chosen_model_id)
             if cache_key not in self._model_cache:
@@ -534,6 +540,7 @@ class LLMFactory:
                 model_name: str,
                 runnable: Runnable,
                 raw_mode: bool,
+                is_last: bool,
             ) -> Runnable:
                 def _attempt(payload: Any) -> Any:
                     started = time.perf_counter()
@@ -600,20 +607,7 @@ class LLMFactory:
                     breaker = self._breaker_for(provider_name)
                     if not breaker.allow():
                         err = "CircuitOpen: circuit open, provider skipped"
-                        now = time.perf_counter()
-                        record_llm_call(
-                            LLMCallRecord(
-                                provider=provider_name,
-                                model=model_name,
-                                tier=tier,
-                                latency_ms=(time.perf_counter() - now) * 1000,
-                                input_tokens=0,
-                                output_tokens=0,
-                                cost_usd=0.0,
-                                success=False,
-                                error=err,
-                            )
-                        )
+                        # A skip never reaches the provider, so it is not an LLM call.
                         call_state["fallbacks_tried"].append(
                             FallbackAttempt(
                                 provider=provider_name, model=model_name, error=err
@@ -627,6 +621,15 @@ class LLMFactory:
                     s = self._settings
                     attempts_made = 0
 
+                    def _should_retry(e: BaseException) -> bool:
+                        if isinstance(e, ProviderHungError):
+                            return False
+                        cls = classify_error(e)
+                        if cls is ErrorClass.RATE_LIMITED:
+                            # Fail over at once if a later provider exists.
+                            return is_last
+                        return cls is ErrorClass.TRANSIENT
+
                     def _counted() -> Any:
                         nonlocal attempts_made
                         attempts_made += 1
@@ -638,8 +641,7 @@ class LLMFactory:
                             attempts=s.llm_retry_attempts,
                             base_delay=s.llm_backoff_base_seconds,
                             max_delay=s.llm_backoff_max_seconds,
-                            is_retryable=lambda e: not isinstance(e, ProviderHungError)
-                            and is_retryable_error(e),
+                            is_retryable=_should_retry,
                             sleep=self._sleep_fn,
                         )
                     except Exception as exc:
@@ -673,7 +675,9 @@ class LLMFactory:
                 return RunnableLambda(_invoke_with_guardrails)
 
             wrapped_runnables.append(
-                _make_step(spec.name, chosen_model_id, target_runnable, raw_mode)
+                _make_step(
+                    spec.name, chosen_model_id, target_runnable, raw_mode, is_last
+                )
             )
 
         primary = wrapped_runnables[0]

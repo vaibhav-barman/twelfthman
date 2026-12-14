@@ -272,7 +272,7 @@ def test_retryable_error_retried_to_attempt_count_then_fails_over() -> None:
     assert f._breaker_for("a").consecutive_failures == 1  # once per hop
 
 
-def test_open_provider_skipped_without_call_and_recorded() -> None:
+def test_open_provider_skipped_without_call() -> None:
     clock = FakeClock()
     a = _Fake(_raise(RuntimeError("503 unavailable")))
     b = _Fake(lambda _p: AIMessage(content="from b"))
@@ -293,8 +293,8 @@ def test_open_provider_skipped_without_call_and_recorded() -> None:
     assert a.calls == calls_before
     assert res.provider_used == "b"
     assert "circuit open" in res.fallbacks_tried[0].error
-    skipped = [c for c in collector.llm_calls if c.provider == "a"]
-    assert len(skipped) == 1 and not skipped[0].success and skipped[0].latency_ms < 50
+    # a skip is not an LLM call (it stays in fallbacks_tried only)
+    assert [c.provider for c in collector.llm_calls if c.provider == "a"] == []
 
 
 def test_half_open_trial_success_closes_breaker() -> None:
@@ -377,3 +377,76 @@ def test_health_endpoint_shows_breaker_fields() -> None:
     item = client.get("/api/v1/health/llm").json()["providers"][0]
     assert item["breaker_state"] == "OPEN"
     assert item["consecutive_failures"] == 1
+
+
+# ------------------------------------------------ 429 policy (ws3 fix)
+
+
+def test_classify_error_categories() -> None:
+    from backend.resilience import ErrorClass, classify_error
+
+    assert classify_error(RuntimeError("429 ResourceExhausted: quota")) is ErrorClass.RATE_LIMITED
+    assert classify_error(_StatusErr("x", status_code=429)) is ErrorClass.RATE_LIMITED
+    assert classify_error(RuntimeError("Too Many Requests")) is ErrorClass.RATE_LIMITED
+    assert classify_error(RuntimeError("Rate limit reached")) is ErrorClass.RATE_LIMITED
+    assert classify_error(ResourceExhausted("quota")) is ErrorClass.RATE_LIMITED
+    assert classify_error(RuntimeError("503 Service Unavailable")) is ErrorClass.TRANSIENT
+    assert classify_error(TimeoutError("t")) is ErrorClass.TRANSIENT
+    assert classify_error(ConnectionError("r")) is ErrorClass.TRANSIENT
+    assert classify_error(_validation_error()) is ErrorClass.PERMANENT
+    assert classify_error(_StatusErr("bad", status_code=400)) is ErrorClass.PERMANENT
+
+
+def test_429_on_primary_fails_over_immediately_without_retry_or_sleep() -> None:
+    a = _Fake(_raise(RuntimeError("429 RESOURCE_EXHAUSTED: quota exceeded")))
+    b = _Fake(lambda _p: AIMessage(content="from b"))
+    sleeps: list[float] = []
+    f = _factory({"a": a, "b": b}, sleeps=sleeps, LLM_RETRY_ATTEMPTS=2)
+    res = f.invoke_text(["hi"])
+    assert a.calls == 1 and b.calls == 1 and sleeps == []
+    assert res.provider_used == "b"
+    assert f._breaker_for("a").consecutive_failures == 1
+
+
+def test_503_on_primary_retried_once_then_fails_over() -> None:
+    a = _Fake(_raise(RuntimeError("503 Service Unavailable")))
+    b = _Fake(lambda _p: AIMessage(content="from b"))
+    sleeps: list[float] = []
+    f = _factory({"a": a, "b": b}, sleeps=sleeps, LLM_RETRY_ATTEMPTS=2)
+    res = f.invoke_text(["hi"])
+    assert a.calls == 2 and len(sleeps) == 1 and res.provider_used == "b"
+
+
+def test_429_on_last_provider_is_retried() -> None:
+    a = _Fake(_raise(RuntimeError("503 unavailable")))
+    b = _Fake(_raise(RuntimeError("429 quota")))
+    sleeps: list[float] = []
+    f = _factory({"a": a, "b": b}, sleeps=sleeps, LLM_RETRY_ATTEMPTS=2)
+    with pytest.raises(AllProvidersFailedError):
+        f.invoke_text(["hi"])
+    assert b.calls == 2 and len(sleeps) == 2  # one for a, one for b
+
+
+def test_429_on_only_provider_is_retried() -> None:
+    a = _Fake(_raise(RuntimeError("429 quota")))
+    f = _factory({"a": a}, LLM_RETRY_ATTEMPTS=2)
+    with pytest.raises(Exception):
+        f.invoke_text(["hi"])
+    assert a.calls == 2
+
+
+def test_breaker_skip_not_recorded_as_llm_call() -> None:
+    a = _Fake(_raise(RuntimeError("503 unavailable")))
+    b = _Fake(lambda _p: AIMessage(content="from b"))
+    f = _factory(
+        {"a": a, "b": b}, clock=FakeClock(), LLM_RETRY_ATTEMPTS=1, BREAKER_FAILURE_THRESHOLD=1
+    )
+    f.invoke_text(["1"])
+    collector = RequestCollector(endpoint="t")
+    token = _current.set(collector)
+    try:
+        res = f.invoke_text(["2"])
+    finally:
+        _current.reset(token)
+    assert "circuit open" in res.fallbacks_tried[0].error
+    assert [c.provider for c in collector.llm_calls] == ["b"]
