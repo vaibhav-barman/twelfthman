@@ -1,19 +1,24 @@
-import { ArrowRight, Check } from 'lucide-react'
-import type { SwapProposal } from '../types'
+import { useState } from 'react'
+import { ArrowRight, BarChart3, Check, FileText } from 'lucide-react'
+import type { EvidenceItem, SwapProposal } from '../types'
 
 interface SwapProposalCardProps {
   proposal: SwapProposal
   isApproving: boolean
-  onApprove: () => void
+  onApprove?: () => void
+  onDismiss?: () => void
 }
 
-export function SwapProposalCard({ proposal, isApproving, onApprove }: SwapProposalCardProps) {
+export function SwapProposalCard({ proposal, isApproving, onApprove, onDismiss }: SwapProposalCardProps) {
   const creditDeltaText =
     proposal.credit_impact < 0
       ? `Frees ${Math.abs(proposal.credit_impact).toFixed(1)}`
       : proposal.credit_impact > 0
         ? `+${proposal.credit_impact.toFixed(1)}`
         : 'No change'
+  const evidence = proposal.evidence ?? []
+  const keyFactors = proposal.key_factors ?? []
+  const isPending = proposal.status === 'PENDING'
   const { out_player: out, in_player: incoming, constraints } = proposal
 
   return (
@@ -81,21 +86,99 @@ export function SwapProposalCard({ proposal, isApproving, onApprove }: SwapPropo
         ))}
       </ul>
 
-      <p className="mt-2.5 leading-relaxed text-tm-muted">{proposal.explanation}</p>
+      <section aria-label="Why this swap" className="mt-2.5">
+        <h4 className="text-xs font-bold">Why this swap</h4>
+        <p className="mt-1 leading-relaxed text-tm-muted">{proposal.explanation}</p>
+        {keyFactors.length > 0 && (
+          <ul className="mt-1.5 list-disc space-y-0.5 pl-4 text-xs">
+            {keyFactors.map((f) => (
+              <li key={f}>{f}</li>
+            ))}
+          </ul>
+        )}
+      </section>
 
-      <button
-        type="button"
-        onClick={onApprove}
-        disabled={isApproving}
-        className="mt-3 h-11 w-full rounded-full bg-tm-accent px-4 text-sm font-bold text-white transition-colors hover:bg-tm-accent-deep disabled:cursor-not-allowed disabled:opacity-55"
-      >
-        {isApproving
-          ? 'Checking and applying…'
-          : `Approve swap (${out.name.split(' ').slice(-1)[0]} → ${incoming.name.split(' ').slice(-1)[0]})`}
-      </button>
-      <p className="mt-1.5 text-center text-xs text-tm-muted">
-        Your team changes only if you approve.
-      </p>
+      {evidence.length > 0 && (
+        <section aria-label="Evidence" className="mt-2.5">
+          <h4 className="text-xs font-bold">Evidence</h4>
+          <ul className="mt-1 space-y-1.5">
+            {evidence.map((item, i) => (
+              <EvidenceRow key={`${item.chunk_id ?? item.section_title}-${i}`} item={item} />
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {isPending && onApprove && (
+        <button
+          type="button"
+          onClick={onApprove}
+          disabled={isApproving}
+          className="mt-3 h-11 w-full rounded-full bg-tm-accent px-4 text-sm font-bold text-white transition-colors hover:bg-tm-accent-deep disabled:cursor-not-allowed disabled:opacity-55"
+        >
+          {isApproving
+            ? 'Checking and applying…'
+            : `Approve swap (${out.name.split(' ').slice(-1)[0]} → ${incoming.name.split(' ').slice(-1)[0]})`}
+        </button>
+      )}
+      {isPending && onDismiss && (
+        <button
+          type="button"
+          onClick={onDismiss}
+          disabled={isApproving}
+          className="mt-2 h-11 w-full rounded-full border border-tm-accent px-4 text-sm font-bold text-tm-accent-deep disabled:opacity-55"
+        >
+          Dismiss
+        </button>
+      )}
+      {isPending && (
+        <p className="mt-1.5 text-center text-xs text-tm-muted">
+          Your team changes only if you approve.
+        </p>
+      )}
     </div>
+  )
+}
+
+function EvidenceRow({ item }: { item: EvidenceItem }) {
+  const [open, setOpen] = useState(false)
+  const excerpt = item.excerpt ?? ''
+  const isStats = item.kind === 'stats'
+  const canExpand = excerpt.length > 120
+  return (
+    <li className="rounded-lg bg-tm-mist px-3 py-2">
+      <div className="flex items-start gap-2">
+        {isStats ? (
+          <BarChart3
+            data-testid="evidence-stats-icon"
+            className="mt-0.5 h-3.5 w-3.5 shrink-0 text-tm-accent-deep"
+            aria-hidden="true"
+          />
+        ) : (
+          <FileText className="mt-0.5 h-3.5 w-3.5 shrink-0 text-tm-accent-deep" aria-hidden="true" />
+        )}
+        <div className="min-w-0 flex-1">
+          <p className="break-words text-xs font-bold">{item.section_title}</p>
+          {excerpt && (
+            <p className={`text-xs leading-relaxed ${open || !canExpand ? '' : 'line-clamp-2'}`}>
+              {excerpt}
+            </p>
+          )}
+          {!isStats && item.source_file && (
+            <p className="text-xs text-tm-muted">{item.source_file}</p>
+          )}
+          {canExpand && (
+            <button
+              type="button"
+              onClick={() => setOpen((v) => !v)}
+              aria-expanded={open}
+              className="-mb-2 flex min-h-11 items-center text-xs font-semibold text-tm-accent-deep"
+            >
+              {open ? 'Show less' : 'Show more'}
+            </button>
+          )}
+        </div>
+      </div>
+    </li>
   )
 }
