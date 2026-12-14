@@ -71,6 +71,7 @@ from backend.models import (
 )
 from backend.rag_pipeline import get_rag_pipeline
 from backend.rate_limit import build_limiter, install_rate_limit, ip_key, limit_gate
+from backend.security_headers import SecurityHeadersMiddleware
 from backend.streaming import sse_chat_events
 from backend.telemetry import MetricsStore, get_metrics_store, request_scope
 
@@ -139,15 +140,26 @@ def create_app(
             "(Demo only — synthetic data & policies, not legal advice)."
         ),
         lifespan=lifespan,
+        # The CDN-backed docs pages are demo-only; the schema stays available.
+        docs_url=None if settings.is_prod else "/docs",
+        redoc_url=None if settings.is_prod else "/redoc",
     )
+
+    # An injected settings object must not bypass the Settings validator.
+    if settings.is_prod and "*" in settings.cors_origin_list:
+        raise RuntimeError("CORS_ORIGINS must not contain '*' when APP_ENV=prod")
 
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origin_list,
-        allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
+        allow_credentials=False,  # bearer tokens, no cookies
+        allow_methods=["GET", "POST", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type", "X-TwelfthMan-Signature"],
+        expose_headers=["Retry-After", "X-RateLimit-Limit", "X-RateLimit-Remaining"],
+        max_age=600,
     )
+    # Added last so it is outermost: headers land on every response, preflights included.
+    app.add_middleware(SecurityHeadersMiddleware, settings=settings)
 
     limiter = build_limiter(settings)
     install_rate_limit(app, limiter)

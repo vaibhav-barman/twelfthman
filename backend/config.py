@@ -130,6 +130,8 @@ class Settings(BaseSettings):
     demo_admin_login_enabled: bool | None = Field(
         default=None, alias="DEMO_ADMIN_LOGIN_ENABLED"
     )
+    # Origin of the API when the SPA is served from elsewhere; added to the CSP connect-src.
+    api_base_url: str | None = Field(default=None, alias="API_BASE_URL")
 
     @model_validator(mode="after")
     def _reject_wildcard_cors_in_prod(self) -> "Settings":
