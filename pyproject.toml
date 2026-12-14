@@ -48,3 +48,8 @@ ignore_missing_imports = true
 module = ["backend.tests.*", "evals.tests.*"]
 disable_error_code = ["arg-type", "call-arg", "union-attr", "misc", "operator"]
 warn_unused_ignores = false
+
+[tool.pytest.ini_options]
+markers = [
+    "qdrant: integration tests that need a live Qdrant service (set QDRANT_URL to run)",
+]
