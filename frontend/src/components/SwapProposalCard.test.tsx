@@ -47,6 +47,8 @@ function makeProposal(over: Partial<SwapProposal> = {}): SwapProposal {
     explanation: 'Smith is confirmed and strong here.',
     provider_used: 'fake',
     alternatives: [],
+    evidence: [],
+    key_factors: [],
     ...over,
   }
 }
@@ -66,8 +68,15 @@ describe('SwapProposalCard', () => {
               section_title: 'Late Swap Rules',
               excerpt: 'Swaps lock at toss.',
               source_file: 'swaps.md',
+              chunk_id: null,
             },
-            { kind: 'stats', section_title: 'Venue stats', excerpt: 'Avg 45 at this ground.' },
+            {
+              kind: 'stats',
+              section_title: 'Venue stats',
+              excerpt: 'Avg 45 at this ground.',
+              chunk_id: null,
+              source_file: null,
+            },
           ],
         })}
         isApproving={false}
@@ -154,7 +163,7 @@ describe('SwapProposalCard', () => {
     render(
       <SwapProposalCard
         proposal={makeProposal({
-          evidence: [{ kind: 'policy', section_title: 'Long', excerpt: long }],
+          evidence: [{ kind: 'policy', section_title: 'Long', excerpt: long, chunk_id: null, source_file: null }],
         })}
         isApproving={false}
         onApprove={() => {}}

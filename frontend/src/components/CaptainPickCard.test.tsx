@@ -9,6 +9,7 @@ const cand = (id: string, name: string, score: number): CaptainCandidate => ({
   team: 'IND',
   role: 'BAT',
   score,
+  reason: '',
 })
 
 const pick: CaptainPickResult = {
@@ -16,6 +17,7 @@ const pick: CaptainPickResult = {
   vice_captain: cand('2', 'Jasprit Bumrah', 88),
   candidates: [cand('3', 'Shubman Gill', 80.1), cand('4', 'Rishabh Pant', 77)],
   rationale: 'Kohli averages highest at this venue.',
+  provider_used: 'test',
 }
 
 afterEach(cleanup)
