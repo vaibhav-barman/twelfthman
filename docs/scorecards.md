@@ -80,3 +80,24 @@ Notes:
 - The repeat pass asks every QA question a second time with no state change in between. Every repeat was served from the semantic cache (100%), with zero new LLM calls; the remaining 2.2 s p50 is question embedding plus the router call that runs before the cache lookup (the cache sits after the router so an action request can never get a cached answer).
 - Cost uses the per-model estimates in `backend/pricing.json` (marked as estimates), so treat dollar figures as order-of-magnitude.
 - 19 null verdicts (13 context precision, 4 faithfulness, 2 answer relevance): the judge ran out of Groq's 100 requests/day partway through and NIM timed out on some calls. Null verdicts are excluded from the means, not counted as zero.
+
+## WS5: App and website readiness (auth, rate limits, security headers, OpenAPI, mobile, PWA)
+
+Offline run (`python -m evals.run --mode offline`, no keys), 65 cases, compared with WS4:
+
+| metric | WS4 offline | WS5 offline | delta |
+|---|---:|---:|---:|
+| retrieval precision@3 | 36.7% | 36.7% | ±0.0 pp |
+| retrieval recall@3 | 93.3% | 93.3% | ±0.0 pp |
+| routing accuracy | 89.2% | 89.2% | ±0.0 pp |
+| tool-call correctness | 95.2% | 95.2% | ±0.0 pp |
+| **HITL rate** | **100.0%** | **100.0%** | ±0.0 pp |
+| evidence on every proposal | 100.0% | 100.0% | ±0.0 pp |
+| latency p50 / p95 | 12 / 23 ms | 13 / 24 ms | |
+
+File: `evals/results/20261214T204633Z-offline.json`.
+
+Notes:
+
+- The eval runner drives the agent graph and engine directly, below the HTTP layer, so JWT auth, rate limits and CORS do not change what it measures. The auth paths are covered by the API tests instead: 401 without a token or with an expired one, 403/404 when user A touches user B's proposal, 429 with `Retry-After`, and 401 on a bad webhook signature.
+- No quality change, as expected: WS5 changes the HTTP surface and the frontend, not the agent.
