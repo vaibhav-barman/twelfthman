@@ -405,14 +405,14 @@ class HybridRagPipeline:
         ]
 
         context_str = "\n\n---\n\n".join(
-            f"[Section: {item.chunk.section_title} | File: {item.chunk.source_file} | Jurisdiction: {item.chunk.jurisdiction}]\n"
+            f"[Section: {item.chunk.section_title} | File: {item.chunk.source_file} | Jurisdiction: {item.chunk.jurisdiction}]\n"  # noqa: E501
             f"{item.chunk.content}"
             for item in top3
         )
 
         # Stage 4b: Chain-of-Verification Grounded Generation (primary chain)
         system_prompt = (
-            "You are TWELFTHMAN, a read-only fantasy cricket compliance & rules co-pilot (demo only, not legal advice).\n"
+            "You are TWELFTHMAN, a read-only fantasy cricket compliance & rules co-pilot (demo only, not legal advice).\n"  # noqa: E501
             "STRICT CHAIN-OF-VERIFICATION PROTOCOL:\n"
             "1. Answer ONLY using facts explicitly stated in the Retrieved Policy Context below.\n"
             "2. Before writing any number, dollar amount, state/province name, point value, or deadline, "

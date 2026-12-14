@@ -391,7 +391,7 @@ def create_app(
         try:
             payload = TossWebhookRequest.model_validate_json(raw)
         except ValidationError as exc:
-            raise HTTPException(status_code=422, detail=exc.errors(include_url=False, include_context=False, include_input=False)) from exc
+            raise HTTPException(status_code=422, detail=exc.errors(include_url=False, include_context=False, include_input=False)) from exc  # noqa: E501
 
         def run() -> TossEventResponse:
             with request_scope("/webhooks/toss", store=metrics_store):

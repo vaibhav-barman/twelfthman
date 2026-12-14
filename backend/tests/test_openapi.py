@@ -45,7 +45,7 @@ def _operations(schema: dict):
 
 def test_every_operation_has_tag_summary_and_unique_id(schema) -> None:
     ids: list[str] = []
-    for path, method, op in _operations(schema):
+    for path, _method, op in _operations(schema):
         assert op.get("tags") and set(op["tags"]) <= TAGS, (path, op.get("tags"))
         assert op.get("summary"), path
         ids.append(op["operationId"])
@@ -61,7 +61,7 @@ def test_spa_catch_all_and_static_are_excluded(schema) -> None:
 
 def test_protected_routes_declare_bearer_and_401(schema) -> None:
     assert schema["components"]["securitySchemes"]["HTTPBearer"]["scheme"] == "bearer"
-    for path, method, op in _operations(schema):
+    for path, _method, op in _operations(schema):
         if path in PUBLIC:
             assert "security" not in op, path
         else:
@@ -70,7 +70,7 @@ def test_protected_routes_declare_bearer_and_401(schema) -> None:
 
 
 def test_documented_error_responses(schema) -> None:
-    for path, method, op in _operations(schema):
+    for path, _method, op in _operations(schema):
         codes = set(op["responses"])
         if path == "/api/v1/reset":
             assert "403" in codes

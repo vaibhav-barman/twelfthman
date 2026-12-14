@@ -342,7 +342,7 @@ def test_hop_log_lines_are_valid_json(caplog: pytest.LogCaptureFixture) -> None:
     with caplog.at_level(logging.INFO, logger="twelfthman.resilience"):
         f.invoke_text(["x"])
     lines = [json.loads(r.getMessage()) for r in caplog.records if r.name == "twelfthman.resilience"]
-    assert [l["outcome"] for l in lines] == ["failure", "success"]
+    assert [rec["outcome"] for rec in lines] == ["failure", "success"]
     assert lines[0]["provider"] == "a" and lines[0]["model"] == "a-m"
     assert lines[0]["attempts"] == 2 and lines[1]["attempts"] == 1
     assert set(lines[0]) == {"provider", "model", "outcome", "attempts", "breaker_state"}
@@ -430,7 +430,7 @@ def test_429_on_last_provider_is_retried() -> None:
 def test_429_on_only_provider_is_retried() -> None:
     a = _Fake(_raise(RuntimeError("429 quota")))
     f = _factory({"a": a}, LLM_RETRY_ATTEMPTS=2)
-    with pytest.raises(Exception):
+    with pytest.raises(Exception):  # noqa: B017
         f.invoke_text(["hi"])
     assert a.calls == 2
 

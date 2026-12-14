@@ -89,7 +89,7 @@ class ContestResolution:
 _WORD_AMOUNTS = {"twenty five": "25", "twenty-five": "25", "fifty": "50", "ten": "10", "five": "5"}
 
 _TYPE_PATTERNS: tuple[tuple[ContestType, str], ...] = (
-    (ContestType.HEAD_TO_HEAD, r"head[\s-]*(?:to|2)[\s-]*head|\bh2h\b|\b1\s*v\s*1\b|\b(?:1|one)[\s-]on[\s-](?:1|one)\b"),
+    (ContestType.HEAD_TO_HEAD, r"head[\s-]*(?:to|2)[\s-]*head|\bh2h\b|\b1\s*v\s*1\b|\b(?:1|one)[\s-]on[\s-](?:1|one)\b"),  # noqa: E501
     (ContestType.MEGA, r"\bmega\b|high[\s-]*roller"),
     (ContestType.SMALL_LEAGUE, r"\bsmall\b|\b(?:5|five)[\s-]*(?:player|person)s?\b"),
     (ContestType.FREE, r"\bfree\b|\bpractice\b"),
@@ -708,7 +708,7 @@ class FantasyEngine:
         )
 
         confirmation = (
-            f"Swap confirmed! Sent to your operator for confirmation. Replaced {out_player.name} ({out_player.credits:.1f} Cr) "
+            f"Swap confirmed! Sent to your operator for confirmation. Replaced {out_player.name} ({out_player.credits:.1f} Cr) "  # noqa: E501
             f"with {in_player.name} ({in_player.credits:.1f} Cr). "
             f"Remaining credits: {updated_roster.remaining_credits:.1f} Cr. "
             f"Your {self._validate_user(user_id).active_contest} entry remains active with no penalty."

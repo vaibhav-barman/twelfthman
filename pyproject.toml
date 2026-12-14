@@ -15,6 +15,9 @@ target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP"]
+# UP042 (StrEnum) would change str()/format() of the API enums; UP046/UP047 (PEP 695 generics)
+# are style-only. Neither is a mechanical, behaviour-neutral fix.
+ignore = ["UP042", "UP046", "UP047"]
 
 [tool.ruff.lint.per-file-ignores]
 # Long literal data rows in fixtures/assertions.

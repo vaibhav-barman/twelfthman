@@ -257,7 +257,7 @@ def _build_nvidia_model(
 ) -> Runnable:
     from langchain_nvidia_ai_endpoints import ChatNVIDIA
 
-    _ = (timeout, max_retries)  # ChatNVIDIA's timeout only governs 202 polling; the shared executor enforces the request timeout
+    _ = (timeout, max_retries)  # ChatNVIDIA's timeout only governs 202 polling; the shared executor enforces the request timeout  # noqa: E501
 
     class _NvidiaStructuredCompatibleChat(ChatNVIDIA):
         """ChatNVIDIA subclass supporting modern NIM reasoning models without legacy guided_json."""

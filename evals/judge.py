@@ -39,7 +39,7 @@ def load_prompt(path: str | Path = DEFAULT_PROMPT_PATH) -> tuple[str, dict[str, 
         raise ValueError(f"{path}: missing 'prompt_version:' header")
     templates: dict[str, str] = {}
     parts = re.split(r"^## (\w+)\s*$", text, flags=re.MULTILINE)
-    for name, body in zip(parts[1::2], parts[2::2]):
+    for name, body in zip(parts[1::2], parts[2::2], strict=False):
         templates[name] = body.strip()
     return m.group(1), templates
 

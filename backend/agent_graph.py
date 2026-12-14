@@ -693,14 +693,14 @@ class TwelfthmanAgentGraph:
                 "1. `READ_ONLY_QA` (zero side effects): ANY question about scoring rules, lock deadlines, "
                 "Head-to-Head vs Mega rules, state compliance, withdrawals, KYC, taxes, OR asking for "
                 "player stats/backup recommendations WITHOUT requesting a lineup swap.\n"
-                "   - IMPORTANT: Questions ABOUT swapping rules (e.g., 'Does swapping now affect my Head-to-Head entry?') "
+                "   - IMPORTANT: Questions ABOUT swapping rules (e.g., 'Does swapping now affect my Head-to-Head entry?') "  # noqa: E501
                 "are ALWAYS `READ_ONLY_QA` (`POLICY_RAG`).\n"
                 "   - Asking 'Who is a safe backup batter under 9.0 credits?' is `READ_ONLY_QA` (`PLAYER_ADVISORY`).\n"
                 "   - Asking who to captain or vice-captain (e.g., 'Who should I captain?', 'Best vice-captain pick?', "
                 "'Pick my C and VC') is `READ_ONLY_QA` (`CAPTAIN_PICK`). Setting the captain is never "
                 "performed here, so even 'Set X as captain' is `READ_ONLY_QA` (`CAPTAIN_PICK`).\n"
                 "2. `ACTION_PROPOSAL` (`ROSTER_SWAP`): ONLY when the user explicitly commands or requests "
-                "swapping/replacing a player in their saved fantasy roster (e.g., 'Swap out my injured batter for the top recommended replacement').\n"
+                "swapping/replacing a player in their saved fantasy roster (e.g., 'Swap out my injured batter for the top recommended replacement').\n"  # noqa: E501
                 "3. `ACTION_PROPOSAL` (`CONTEST_BOOKING`): ONLY when the user commands booking, entering, joining "
                 "or betting on a contest (e.g., 'Book me into the $10 head-to-head', 'Enter me in the mega'). "
                 "Set `contest_hint` to the user's own words for the contest.\n"
@@ -839,7 +839,7 @@ class TwelfthmanAgentGraph:
                 (f"{memory_block}\n\n" if memory_block else "")
                 + f"User Question: {message}\n"
                 f"Match: {match.title} at {match.pitch_report.venue} ({match.pitch_report.surface})\n"
-                f"Saved XI Status: {roster.total_credits_used:.1f}/100.0 Cr used ({roster.remaining_credits:.1f} Cr left), "
+                f"Saved XI Status: {roster.total_credits_used:.1f}/100.0 Cr used ({roster.remaining_credits:.1f} Cr left), "  # noqa: E501
                 f"Team Split: {roster.team_counts}\n\n"
                 f"Verified Eligible Candidates (sorted by Venue Avg + Recent Form Avg):\n{stats_table}"
             )
