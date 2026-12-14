@@ -79,7 +79,7 @@ The login screen has two synthetic users. Both sign in with a demo JWT, no passw
 
 | User | Who | Use it for |
 | :--- | :--- | :--- |
-| `usr_901` | Aarav, Texas, adult, KYC verified, $45 wallet | The full flow: booking, injured-player swap |
+| `usr_901` | Aarav, Texas, age 27 (born 1999-03-15), KYC verified, $45 wallet | The full flow: booking, injured-player swap |
 | `usr_902` | Maya, Massachusetts, age 20 | Age rules: MA requires 21, so paid contests are blocked |
 
 ## Architecture
