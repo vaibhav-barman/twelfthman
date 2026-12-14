@@ -22,9 +22,11 @@ from __future__ import annotations
 import logging
 import re
 import time
+import uuid
 from typing import Any, Literal, TypedDict
 
 from langchain_core.messages import HumanMessage, SystemMessage
+from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, StateGraph
 
 from backend.complexity import ComplexityRouter
@@ -32,6 +34,14 @@ from backend.fantasy_engine import (
     ContestResolution,
     FantasyEngine,
     engine as default_engine,
+)
+from backend.config import get_settings
+from backend.memory import (
+    PreferenceStore,
+    append_turn,
+    format_history,
+    format_preferences,
+    last_user_question,
 )
 from backend.llm_factory import AllProvidersFailedError, LLMFactory, get_llm_factory
 from backend.models import (
@@ -275,6 +285,61 @@ class AgentState(TypedDict, total=False):
     cache_state_version: int | None
     complexity: str | None
     generation_tier: str | None
+    history: list[dict[str, str]]
+    preferences: dict[str, str]
+
+
+# Checkpointed state keys survive across invocations of the same thread, so every
+# key a node can write must be reset at the start of each turn. `history` and
+# `preferences` are the only persistent keys; `test_memory.py` fails if an
+# AgentState key is in neither table.
+PERSISTENT_STATE_KEYS: frozenset[str] = frozenset({"history", "preferences"})
+TURN_INPUT_KEYS: frozenset[str] = frozenset({"user_id", "message", "trigger", "webhook_player_id"})
+_PER_TURN_DEFAULTS: dict[str, Any] = {
+    "mode": IntentMode.READ_ONLY_QA,
+    "intent_subtype": IntentSubtype.POLICY_RAG,
+    "router_rationale": "",
+    "router_provider": "deterministic",
+    "target_player_hint": None,
+    "contest_hint": None,
+    "answer": "",
+    "proposal": None,
+    "booking_proposal": None,
+    "captain_pick": None,
+    "sub_queries": [],
+    "citations": [],
+    "provider_used": "deterministic",
+    "model_used": "none",
+    "fallbacks_tried": [],
+    "cache_hit": False,
+    "cache_similarity": None,
+    "cache_state_version": None,
+    "complexity": None,
+    "generation_tier": None,
+}
+
+
+def fresh_turn_state() -> dict[str, Any]:
+    """Reset values for every per-turn key (new mutable defaults each call)."""
+    return {k: (list(v) if isinstance(v, list) else v) for k, v in _PER_TURN_DEFAULTS.items()}
+
+
+def _memory_block(state: "AgentState") -> str:
+    """Prompt text with stored preferences and the recent conversation (may be empty)."""
+    parts: list[str] = []
+    prefs = format_preferences(state.get("preferences"))
+    if prefs:
+        parts.append(f"Known user preferences: {prefs}")
+    hist = format_history(state.get("history"))
+    if hist:
+        parts.append(f"Conversation so far:\n{hist}")
+    return "\n".join(parts)
+
+
+def _retrieval_query(state: "AgentState", message: str) -> str:
+    """Resolve a follow-up for retrieval by prefixing the previous user question."""
+    prev = last_user_question(state.get("history"))
+    return f"{prev} | follow-up: {message}" if prev else message
 
 
 # Patterns that indicate an informational question ABOUT swapping rules (must stay READ_ONLY_QA)
@@ -581,7 +646,17 @@ class TwelfthmanAgentGraph:
         self.staging_view = ProposalStagingView(target_engine)
         self.booking_view = BookingStagingView(target_engine)
 
+        self._saver = InMemorySaver()
+        self._threads: set[str] = set()
+        self.preferences = PreferenceStore()
         self._graph = self._compile_graph()
+
+    def clear_memory(self) -> None:
+        """Drop every checkpointed conversation and all stored preferences."""
+        for thread_id in list(self._threads):
+            self._saver.delete_thread(thread_id)
+        self._threads.clear()
+        self.preferences.clear()
 
     def _compile_graph(self):
         # Capture strictly scoped views inside node closures
@@ -630,6 +705,13 @@ class TwelfthmanAgentGraph:
                 "are `READ_ONLY_QA` (`POLICY_RAG`).\n"
                 "When uncertain, ALWAYS default to `READ_ONLY_QA`."
             )
+            memory_block = _memory_block(state)
+            if memory_block:
+                router_prompt += (
+                    "\n\n" + memory_block + "\n"
+                    "Use the conversation so far to resolve follow-ups (e.g. 'and what about Texas?', "
+                    "'ok swap him then'); classify only the latest user message."
+                )
 
             try:
                 res = llm.invoke_structured(
@@ -673,8 +755,14 @@ class TwelfthmanAgentGraph:
                 f"Active Contest: {user.active_contest} | Remaining Credits: {roster.remaining_credits:.1f} Cr"
             )
 
+            memory_block = _memory_block(state)
+            if memory_block:
+                user_ctx = f"{user_ctx}\n{memory_block}"
+
             decision = complexity_router.classify(message)
-            bundle = rag.answer_question(message, user_context=user_ctx, tier=decision.tier)
+            bundle = rag.answer_question(
+                _retrieval_query(state, message), user_context=user_ctx, tier=decision.tier
+            )
             fallbacks.extend(bundle.fallbacks_tried)
             return {
                 "complexity": decision.level.value,
@@ -743,8 +831,10 @@ class TwelfthmanAgentGraph:
                 "and note the user's current team split (max 7 per team) and remaining credits if relevant.\n"
                 "Cite `[Source: IND vs AUS Verified Match Pool & Venue Stats]` inline. Never invent stats."
             )
+            memory_block = _memory_block(state)
             user_prompt = (
-                f"User Question: {message}\n"
+                (f"{memory_block}\n\n" if memory_block else "")
+                + f"User Question: {message}\n"
                 f"Match: {match.title} at {match.pitch_report.venue} ({match.pitch_report.surface})\n"
                 f"Saved XI Status: {roster.total_credits_used:.1f}/100.0 Cr used ({roster.remaining_credits:.1f} Cr left), "
                 f"Team Split: {roster.team_counts}\n\n"
@@ -844,7 +934,10 @@ class TwelfthmanAgentGraph:
                             )
                         ),
                         HumanMessage(
-                            content=f"User Question: {message}\n\nCandidates:\n{table}"
+                            content=(
+                                (_memory_block(state) + "\n\n" if _memory_block(state) else "")
+                                + f"User Question: {message}\n\nCandidates:\n{table}"
+                            )
                         ),
                     ],
                     CaptainPick,
@@ -1285,6 +1378,10 @@ class TwelfthmanAgentGraph:
             """Path A only: serve a previously computed answer for the same user and state."""
             user_id = state.get("user_id", "usr_901")
             version = ro_view.state_version
+            if state.get("history"):
+                # A follow-up's meaning depends on history, so the question text alone is
+                # not a safe cache key: neither serve from nor write to the cache.
+                return {"cache_hit": False, "cache_state_version": None}
             try:
                 hit = cache.get(
                     state.get("message", ""), user_id=user_id, state_version=version
@@ -1310,6 +1407,20 @@ class TwelfthmanAgentGraph:
                 "complexity": cached.rag_trace.complexity,
                 "generation_tier": cached.rag_trace.generation_tier,
             }
+
+        def remember_turn_node(state: AgentState) -> AgentState:
+            """Final node: append this turn to `history` in the same checkpoint step.
+
+            A graph node (rather than `update_state` after invoke) keeps the history write
+            atomic with the turn's checkpoint, covers every terminal path (including cache
+            hits) and keeps working when 3.5 streams the graph.
+            """
+            if state.get("trigger", "USER_CHAT") != "USER_CHAT":
+                return {}
+            max_turns = get_settings().memory_max_turns
+            hist = append_turn(state.get("history"), "user", state.get("message", ""), max_turns)
+            hist = append_turn(hist, "assistant", state.get("answer", ""), max_turns)
+            return {"history": hist}
 
         def route_after_cache(
             state: AgentState,
@@ -1358,6 +1469,7 @@ class TwelfthmanAgentGraph:
         builder.add_node("action_proposal", action_proposal_node)
         builder.add_node("read_only_contest_listing", read_only_contest_listing_node)
         builder.add_node("action_booking_proposal", action_booking_proposal_node)
+        builder.add_node("remember_turn", remember_turn_node)
 
         builder.add_edge(START, "intent_router")
         builder.add_conditional_edges(
@@ -1377,30 +1489,53 @@ class TwelfthmanAgentGraph:
                 "read_only_player_advisory": "read_only_player_advisory",
                 "read_only_contest_listing": "read_only_contest_listing",
                 "read_only_captain_pick": "read_only_captain_pick",
-                END: END,
+                END: "remember_turn",
             },
         )
-        builder.add_edge("read_only_policy_rag", END)
-        builder.add_edge("read_only_player_advisory", END)
-        builder.add_edge("action_proposal", END)
-        builder.add_edge("read_only_contest_listing", END)
-        builder.add_edge("read_only_captain_pick", END)
-        builder.add_edge("action_booking_proposal", END)
-        return builder.compile()
+        builder.add_edge("read_only_policy_rag", "remember_turn")
+        builder.add_edge("read_only_player_advisory", "remember_turn")
+        builder.add_edge("action_proposal", "remember_turn")
+        builder.add_edge("read_only_contest_listing", "remember_turn")
+        builder.add_edge("read_only_captain_pick", "remember_turn")
+        builder.add_edge("action_booking_proposal", "remember_turn")
+        builder.add_edge("remember_turn", END)
+        return builder.compile(checkpointer=self._saver)
 
-    def run_chat(self, message: str, user_id: str = "usr_901") -> ChatResponse:
-        """Execute a user chat turn through the LangGraph Dual-Mode Intent Router."""
+    def run_chat(
+        self, message: str, user_id: str = "usr_901", session_id: str | None = None
+    ) -> ChatResponse:
+        """Execute a user chat turn through the LangGraph Dual-Mode Intent Router.
+
+        With `session_id` the turn runs on thread `user_id:session_id` and sees prior
+        history. Without one it runs on a throwaway thread (no memory).
+        """
         started = time.perf_counter()
         collector = current_collector()
         calls_before = len(collector.llm_calls) if collector is not None else 0
-        final: AgentState = self._graph.invoke(
-            {
-                "user_id": user_id,
-                "message": message,
-                "trigger": "USER_CHAT",
-                "fallbacks_tried": [],
-            }
-        )
+        stateful = session_id is not None
+        thread_id = f"{user_id}:{session_id}" if stateful else f"anon:{uuid.uuid4()}"
+        config = {"configurable": {"thread_id": thread_id}}
+        self._threads.add(thread_id)
+        prior_history: list[dict[str, str]] = []
+        if stateful:
+            snapshot = self._graph.get_state(config)
+            prior_history = list((snapshot.values or {}).get("history") or [])
+        turn_input: dict[str, Any] = {
+            **fresh_turn_state(),
+            "user_id": user_id,
+            "message": message,
+            "trigger": "USER_CHAT",
+            "webhook_player_id": None,
+        }
+        if stateful:
+            turn_input["history"] = prior_history
+            turn_input["preferences"] = self.preferences.observe(user_id, message)
+        try:
+            final: AgentState = self._graph.invoke(turn_input, config=config)
+        finally:
+            if not stateful:
+                self._saver.delete_thread(thread_id)
+                self._threads.discard(thread_id)
         mode = final.get("mode", IntentMode.READ_ONLY_QA)
         subtype = final.get("intent_subtype", IntentSubtype.POLICY_RAG)
         proposal = final.get("proposal")
@@ -1454,6 +1589,7 @@ class TwelfthmanAgentGraph:
         version = final.get("cache_state_version")
         if (
             mode == IntentMode.READ_ONLY_QA
+            and not prior_history
             and not trace.cache_hit
             and version is not None
         ):
@@ -1467,15 +1603,21 @@ class TwelfthmanAgentGraph:
         self, player_id: str, user_id: str = "usr_901"
     ) -> ChatResponse:
         """Trigger Path B directly from a verified toss webhook affecting the saved XI."""
-        final: AgentState = self._graph.invoke(
-            {
-                "user_id": user_id,
-                "message": f"Toss webhook alert for player {player_id}",
-                "trigger": "TOSS_WEBHOOK",
-                "webhook_player_id": player_id,
-                "fallbacks_tried": [],
-            }
-        )
+        # Stateless: throwaway thread, deleted afterwards; never reads or writes history.
+        thread_id = f"webhook:{uuid.uuid4()}"
+        try:
+            final: AgentState = self._graph.invoke(
+                {
+                    **fresh_turn_state(),
+                    "user_id": user_id,
+                    "message": f"Toss webhook alert for player {player_id}",
+                    "trigger": "TOSS_WEBHOOK",
+                    "webhook_player_id": player_id,
+                },
+                config={"configurable": {"thread_id": thread_id}},
+            )
+        finally:
+            self._saver.delete_thread(thread_id)
         trace = RagTrace(
             intent_mode=IntentMode.ACTION_PROPOSAL,
             intent_subtype=IntentSubtype.ROSTER_SWAP,
