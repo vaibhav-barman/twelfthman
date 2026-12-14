@@ -26,19 +26,27 @@ class SyntheticJsonRepository:
 
         snap = copy.deepcopy(self._pristine_raw)
         self._users: dict[str, UserProfile] = {}
-        user = UserProfile.model_validate(snap["user"])
-        self._users[user.id] = user
+        self._rosters: dict[str, list[str]] = {}
+        self._captains: dict[str, tuple[str | None, str | None]] = {}
         self._match = MatchInfo.model_validate(snap["match"])
+        # Captain flags in the file belong to the primary user; they are per user, not per player.
+        primary_cap = next((p["id"] for p in snap["players"] if p.get("is_captain")), None)
+        primary_vc = next((p["id"] for p in snap["players"] if p.get("is_vice_captain")), None)
+        for p in snap["players"]:
+            p["is_captain"] = False
+            p["is_vice_captain"] = False
         self._players: dict[str, Player] = {
             p["id"]: Player.model_validate(p) for p in snap["players"]
         }
-        self._rosters: dict[str, list[str]] = {user.id: list(snap["saved_roster_ids"])}
-        self._captains: dict[str, tuple[str | None, str | None]] = {
-            user.id: (
-                next((p.id for p in self._players.values() if p.is_captain), None),
-                next((p.id for p in self._players.values() if p.is_vice_captain), None),
-            )
-        }
+        user = UserProfile.model_validate(snap["user"])
+        self._users[user.id] = user
+        self._rosters[user.id] = list(snap["saved_roster_ids"])
+        self._captains[user.id] = (primary_cap, primary_vc)
+        for extra in snap.get("additional_users", []):
+            u = UserProfile.model_validate(extra["user"])
+            self._users[u.id] = u
+            self._rosters[u.id] = list(extra["saved_roster_ids"])
+            self._captains[u.id] = (extra.get("captain_id"), extra.get("vice_captain_id"))
 
     def reset(self) -> None:
         with self._lock:
@@ -89,6 +97,10 @@ class SyntheticJsonRepository:
             u = self._users.get(user_id)
             return u.model_copy(deep=True) if u else None
 
+    def list_user_ids(self) -> list[str]:
+        with self._lock:
+            return list(self._users)
+
     def save_user(self, user: UserProfile) -> None:
         with self._lock:
             self._users[user.id] = user.model_copy(deep=True)
@@ -111,6 +123,3 @@ class SyntheticJsonRepository:
     ) -> None:
         with self._lock:
             self._captains[user_id] = (captain_id, vice_captain_id)
-            for p in self._players.values():
-                p.is_captain = p.id == captain_id
-                p.is_vice_captain = p.id == vice_captain_id

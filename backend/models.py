@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from enum import Enum
 from datetime import date, datetime
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, computed_field
 
@@ -544,33 +544,41 @@ class MetricsResponse(BaseModel):
     pricing_note: str = "Costs are estimates from backend/pricing.json"
 
 
+def _deprecated_user_id() -> Any:
+    return Field(
+        default=None,
+        description="Deprecated and ignored: the user comes from the bearer token.",
+        json_schema_extra={"deprecated": True},
+    )
+
+
 class TossWebhookRequest(BaseModel):
     player_id: str
     status: PlayingXIStatus
     reason: str | None = None
-    user_id: str = "usr_901"
+    user_id: str | None = _deprecated_user_id()
 
 
 class ApproveSwapRequest(BaseModel):
-    user_id: str = "usr_901"
+    user_id: str | None = _deprecated_user_id()
     proposal_id: str | None = None
     out_player_id: str | None = None
     in_player_id: str | None = None
 
 
 class ConfirmBookingRequest(BaseModel):
-    user_id: str = "usr_901"
+    user_id: str | None = _deprecated_user_id()
     proposal_id: str
 
 
 class CancelBookingRequest(BaseModel):
-    user_id: str = "usr_901"
+    user_id: str | None = _deprecated_user_id()
     proposal_id: str | None = None
 
 
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=1500)
-    user_id: str = "usr_901"
+    user_id: str | None = _deprecated_user_id()
     session_id: str | None = Field(
         default=None, min_length=8, max_length=64, pattern=r"^[A-Za-z0-9_-]+$"
     )
@@ -661,3 +669,37 @@ class BookingActionResponse(BaseModel):
     success: bool
     confirmation_message: str
     state: AppStateResponse
+
+
+# --- Auth (task 5.1) ---
+
+
+class ErrorResponse(BaseModel):
+    detail: str
+    code: str | None = None
+
+
+class AuthUser(BaseModel):
+    user_id: str
+    role: Literal["user", "admin"] = "user"
+
+
+class TokenClaims(BaseModel):
+    sub: str
+    role: Literal["user", "admin"] = "user"
+    iat: int
+    exp: int
+    iss: str
+
+
+class TokenResponse(BaseModel):
+    access_token: str
+    token_type: Literal["bearer"] = "bearer"
+    expires_at: datetime
+    user_id: str
+    role: Literal["user", "admin"]
+
+
+class DemoLoginRequest(BaseModel):
+    user_id: Literal["usr_901", "usr_902"]
+    role: Literal["user", "admin"] = "user"

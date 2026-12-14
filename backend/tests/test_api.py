@@ -9,6 +9,8 @@ from langchain_core.messages import AIMessage
 from langchain_core.runnables import RunnableLambda
 from pydantic import BaseModel
 
+from backend.auth import create_access_token
+from backend.tests.auth_util import auth_headers, login
 from backend.agent_graph import TwelfthmanAgentGraph, heuristic_route_intent
 from backend.fantasy_engine import FantasyEngine
 from backend.llm_factory import LLMFactory, ProviderSpec
@@ -70,7 +72,7 @@ def _create_test_client(eng: FantasyEngine | None = None) -> TestClient:
     rag = HybridRagPipeline(llm_factory=factory)
     graph = TwelfthmanAgentGraph(fantasy_engine=eng, rag_pipeline=rag, llm_factory=factory)
     app = create_app(fantasy_engine=eng, llm_factory=factory, agent_graph=graph)
-    return TestClient(app)
+    return login(TestClient(app))
 
 
 def test_full_match_day_api_lifecycle() -> None:
@@ -131,7 +133,7 @@ def test_full_match_day_api_lifecycle() -> None:
     assert adata["state"]["pending_proposal"] is None
 
     # 6. Reset restores pristine 98.5/100.0 Cr state, then invalid swap returns 400 with typed error_code
-    reset_resp = client.post("/api/v1/reset")
+    reset_resp = client.post("/api/v1/reset", headers=auth_headers(client, "usr_901", "admin"))
     assert reset_resp.status_code == 200
     assert reset_resp.json()["roster"]["remaining_credits"] == 1.5
 
@@ -147,7 +149,7 @@ def test_real_toss_webhook_for_non_roster_player_does_not_stage_swap() -> None:
     client = _create_test_client()
     resp = client.post(
         "/api/v1/webhooks/toss",
-        json={"player_id": "aus_wk_1", "status": "NOT IN PLAYING XI", "reason": "Rested"},
+        json={"player_id": "ind_wk_2", "status": "NOT IN PLAYING XI", "reason": "Rested"},
     )
     assert resp.status_code == 200
     data = resp.json()
@@ -206,11 +208,13 @@ def test_booking_lifecycle_chat_confirm_reset() -> None:
     again = client.post(
         "/api/v1/confirm-booking", json={"proposal_id": proposal["proposal_id"]}
     )
-    assert again.status_code == 400
-    assert again.json()["detail"]["error_code"] == "NO_PENDING_BOOKING"
+    assert again.status_code == 404  # nothing is pending for you any more
+    assert again.json()["detail"]["error_code"] == "PROPOSAL_NOT_FOUND"
     assert client.get("/api/v1/state").json()["user"]["wallet_balance"] == 35.0
 
-    reset = client.post("/api/v1/reset").json()
+    reset = client.post(
+        "/api/v1/reset", headers=auth_headers(client, "usr_901", "admin")
+    ).json()
     assert reset["user"]["wallet_balance"] == 45.0
     assert reset["entries"] == before["entries"]
     assert reset["contests"] == before["contests"]
@@ -228,12 +232,14 @@ def test_confirm_booking_rejects_stale_missing_and_ineligible_requests() -> None
     assert stale.status_code == 409
     assert stale.json()["detail"]["error_code"] == "NO_PENDING_BOOKING"
 
+    # a token for a user the engine has never heard of cannot touch someone else's proposal
     stranger = client.post(
         "/api/v1/confirm-booking",
-        json={"user_id": "usr_000", "proposal_id": proposal["proposal_id"]},
+        json={"proposal_id": proposal["proposal_id"]},
+        headers={"Authorization": f"Bearer {create_access_token('usr_000').access_token}"},
     )
-    assert stranger.status_code == 404
-    assert stranger.json()["detail"]["error_code"] == "USER_NOT_FOUND"
+    assert stranger.status_code == 403
+    assert stranger.json()["detail"]["error_code"] == "PROPOSAL_FORBIDDEN"
 
     eng.get_user("usr_901").wallet_balance = 2.0
     broke = client.post(
@@ -261,13 +267,15 @@ def test_cancel_booking_endpoint() -> None:
     confirm = client.post(
         "/api/v1/confirm-booking", json={"proposal_id": proposal["proposal_id"]}
     )
-    assert confirm.status_code == 400
+    assert confirm.status_code == 404
+    assert confirm.json()["detail"]["error_code"] == "PROPOSAL_NOT_FOUND"
 
     nothing = client.post("/api/v1/cancel-booking")
-    assert nothing.status_code == 400
-    assert nothing.json()["detail"]["error_code"] == "NO_PENDING_BOOKING"
+    assert nothing.status_code == 404
+    assert nothing.json()["detail"]["error_code"] == "PROPOSAL_NOT_FOUND"
 
 
 def test_contests_endpoint_rejects_unknown_user() -> None:
     client = _create_test_client()
-    assert client.get("/api/v1/contests", params={"user_id": "usr_000"}).status_code == 404
+    forged = {"Authorization": f"Bearer {create_access_token('usr_000').access_token}"}
+    assert client.get("/api/v1/contests", headers=forged).status_code == 404
