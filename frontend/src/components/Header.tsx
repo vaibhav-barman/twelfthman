@@ -1,6 +1,7 @@
 import { ArrowLeft, RotateCcw, ShieldCheck, Zap } from 'lucide-react'
 import { money } from '../landing/format'
 import { Mark } from '../landing/Mark'
+import { InstallButton } from './InstallButton'
 import type { UserProfile } from '../types'
 
 interface HeaderProps {
@@ -71,6 +72,7 @@ export function Header({
           )}
 
           <div className="flex items-center gap-2">
+            <InstallButton />
             <button
               type="button"
               onClick={onSimulateToss}
