@@ -6,12 +6,5 @@ readme = "README.md"
 authors = [
     { name = "Vaibhav", email = "vaibhavbarman2609@gmail.com" }
 ]
-requires-python = ">=3.11"
+requires-python = ">=3.12"
 dependencies = []
-
-[project.scripts]
-twelfthman = "twelfthman:main"
-
-[build-system]
-requires = ["uv_build>=0.13.1,<0.14.0"]
-build-backend = "uv_build"
