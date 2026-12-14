@@ -224,3 +224,30 @@ def test_summarize_empty():
 def test_summarize_all_null_verdicts():
     s = summarize([_case("a", verdicts=[_v("faithfulness", None)])])
     assert s.faithfulness is None
+
+
+def _evcase(swap, ok):
+    from evals.schema import CaseResult
+
+    return CaseResult(case_id="x", suite="actions", latency_ms=1.0, swap_proposed=swap, evidence_ok=ok)
+
+
+@pytest.mark.parametrize(
+    "cases,want",
+    [
+        ([], 1.0),
+        ([_evcase(False, False)], 1.0),  # no proposals
+        ([_evcase(True, True)], 1.0),
+        ([_evcase(True, False)], 0.0),
+        ([_evcase(True, True), _evcase(True, False)], 0.5),
+        ([_evcase(True, True), _evcase(False, False)], 1.0),
+    ],
+)
+def test_evidence_rate(cases, want):
+    from evals.metrics import evidence_rate
+
+    assert evidence_rate(cases) == pytest.approx(want)
+
+
+def test_summarize_carries_evidence_rate():
+    assert summarize([_evcase(True, False)]).evidence_rate == 0.0

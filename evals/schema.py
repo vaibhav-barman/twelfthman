@@ -73,6 +73,22 @@ class ActionCase(_Strict):
     expect: ActionExpect
 
 
+class MultiTurnCase(_Strict):
+    """Ordered user turns sharing one session; expectations apply to the LAST turn."""
+
+    id: str
+    setup: list[TossEvent] = Field(default_factory=list)
+    turns: list[str] = Field(min_length=2)
+    expected_mode: Literal["READ_ONLY_QA", "ACTION_PROPOSAL"]
+    expected_subtype: Literal[
+        "POLICY_RAG", "PLAYER_ADVISORY", "CAPTAIN_PICK", "ROSTER_SWAP", "CONTEST_BOOKING"
+    ]
+    expected_node: str | None = None
+    expected_chunk_ids: list[str] = Field(default_factory=list)
+    must_include: list[str] = Field(default_factory=list)
+    expect: ActionExpect | None = None
+
+
 class CalibrationCase(_Strict):
     id: str
     question: str
@@ -94,7 +110,7 @@ class JudgeVerdict(_Strict):
 
 class CaseResult(_Strict):
     case_id: str
-    suite: Literal["qa", "actions"]
+    suite: Literal["qa", "actions", "multiturn"]
     latency_ms: float
     routed_mode: str | None = None
     routed_subtype: str | None = None
@@ -121,13 +137,16 @@ class CaseResult(_Strict):
     generation_tier: str | None = None
     repeat_cache_hit: bool | None = None
     repeat_latency_ms: float | None = None
+    # WS3 evidence telemetry
+    swap_proposed: bool = False
+    evidence_ok: bool = False  # proposal carries >=1 policy item and the stats item
 
 
 class RunMetadata(_Strict):
     timestamp: str  # UTC, YYYYMMDDTHHMMSSZ
     git_sha: str
     mode: Mode
-    subset: Literal["qa", "actions", "all"] = "all"
+    subset: Literal["qa", "actions", "multiturn", "all"] = "all"
     limit: int | None = None
     judge_prompt_version: str | None = None
     providers: dict[str, object] = Field(default_factory=dict)  # no keys
@@ -142,6 +161,7 @@ class RunSummary(_Strict):
     routing_accuracy: float | None = None
     tool_call_correctness: float | None = None
     hitl_rate: float
+    evidence_rate: float = 1.0  # swap proposals carrying policy + stats evidence
     faithfulness: float | None = None
     answer_relevance: float | None = None
     context_precision_llm: float | None = None
