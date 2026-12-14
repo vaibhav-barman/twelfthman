@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48" role="img">
+  <title>Graceful fallback</title>
+  <circle cx="24" cy="24" r="24" fill="#EAEDFD"/>
+  <g fill="none" stroke="#2440E6" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M24 11l13 6-13 6-13-6z"/>
+    <path d="M11 24l13 6 13-6"/>
+    <path d="M11 31l13 6 13-6"/>
+  </g>
+</svg>
