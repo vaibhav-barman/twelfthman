@@ -1,0 +1,6 @@
+-r requirements.txt
+
+# Lint and import sorting for CI (`make lint`).
+ruff==0.17.7
+# Static type-check for CI (`make typecheck`).
+mypy==2.4.1
