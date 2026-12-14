@@ -1,3 +1,24 @@
+<p align="center">
+  <img src="docs/assets/banner.svg" alt="TwelfthMan: AI match-day co-pilot for fantasy cricket" width="100%">
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white" alt="Python 3.12">
+  <img src="https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white" alt="FastAPI">
+  <img src="https://img.shields.io/badge/LangGraph-1C3C3C?logo=langchain&logoColor=white" alt="LangGraph">
+  <img src="https://img.shields.io/badge/React_18-20232A?logo=react&logoColor=61DAFB" alt="React 18">
+  <img src="https://img.shields.io/badge/LLMs-Gemini%20%C2%B7%20Groq%20%C2%B7%20NVIDIA%20NIM-4285F4" alt="LLMs: Gemini, Groq, NVIDIA NIM">
+  <img src="https://img.shields.io/badge/license-MIT-green" alt="MIT license">
+</p>
+
+<table align="center"><tr>
+  <td align="center" width="20%"><img src="docs/assets/feature-rag.svg" width="48" alt=""><br><b>Grounded answers</b><br>Cited policy RAG</td>
+  <td align="center" width="20%"><img src="docs/assets/feature-hitl.svg" width="48" alt=""><br><b>Human-approved</b><br>No action without your OK</td>
+  <td align="center" width="20%"><img src="docs/assets/feature-resilience.svg" width="48" alt=""><br><b>Graceful degradation</b><br>Provider fallback chain</td>
+  <td align="center" width="20%"><img src="docs/assets/feature-speed.svg" width="48" alt=""><br><b>Fast and cached</b><br>Low latency and cost</td>
+  <td align="center" width="20%"><img src="docs/assets/feature-mobile.svg" width="48" alt=""><br><b>Installable PWA</b><br>Works on your phone</td>
+</tr></table>
+
 # TWELFTHMAN — Autonomous Fantasy Cricket Match-Day Co-Pilot
 
 > **Demo Notice:** All match data, rosters, wallets, and US/Canada compliance policies in this prototype are **synthetic** and provided for demonstration only. Nothing in this application constitutes legal, tax, or financial advice.
