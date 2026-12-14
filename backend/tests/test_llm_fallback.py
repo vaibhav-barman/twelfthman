@@ -199,3 +199,32 @@ def test_fast_tier_orders_flash_lite_and_fast_models_first() -> None:
     res = factory.invoke_text(["decompose query"], tier="fast")
     assert res.provider_used == "gemini_secondary"
     assert res.output == "from flash-lite"
+
+
+def test_hung_provider_fails_over_within_timeout() -> None:
+    import time
+
+    def _hang(_payload: Any) -> Any:
+        time.sleep(5)
+        return AIMessage(content="too late")
+
+    primary = _FakeChatModel(text_fn=_hang)
+    secondary = _FakeChatModel(text_fn=lambda _: AIMessage(content="Secondary answer"))
+
+    # Factory clamps timeout to >= 1.0s, so the wait limit is about 2.5s.
+    factory = LLMFactory(
+        settings=Settings(LLM_TIMEOUT_SECONDS=1.0),
+        custom_providers=[
+            _make_spec("gemini_primary", "gemini-4-hydrogen", primary),
+            _make_spec("gemini_secondary", "gemini-3.5-flash-lite", secondary),
+        ],
+    )
+
+    start = time.monotonic()
+    result = factory.invoke_text(["hello"])
+    elapsed = time.monotonic() - start
+
+    assert result.output == "Secondary answer"
+    assert result.provider_used == "gemini_secondary"
+    assert [a.provider for a in result.fallbacks_tried] == ["gemini_primary"]
+    assert elapsed < 4.0
