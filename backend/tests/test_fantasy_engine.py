@@ -550,3 +550,59 @@ def test_cancel_booking_rejects_unknown_user(fresh_engine: FantasyEngine) -> Non
     result = fresh_engine.cancel_booking("usr_000")
     assert result.error_code == BookingErrorCode.USER_NOT_FOUND
     assert fresh_engine.pending_booking is not None
+
+
+def test_state_version_bumps_on_every_write(fresh_engine: FantasyEngine) -> None:
+    assert fresh_engine.state_version == 0
+
+    fresh_engine.apply_toss_status_update("ind_bat_1", PlayingXIStatus.INJURED, "hamstring")
+    assert fresh_engine.state_version == 1
+
+    replacement, _, _ = fresh_engine.compute_best_replacement("usr_901", "ind_bat_1")
+    assert replacement is not None
+    result = fresh_engine.apply_roster_swap("usr_901", "ind_bat_1", replacement.id)
+    assert result.success
+    assert fresh_engine.state_version == 2
+
+    proposal = fresh_engine.stage_booking_proposal("usr_901", "ct_h2h_10")
+    assert proposal is not None
+    assert fresh_engine.confirm_booking("usr_901", proposal.proposal_id).success
+    assert fresh_engine.state_version == 3
+
+    fresh_engine.reset_state()
+    assert fresh_engine.state_version == 4
+
+
+def test_state_version_unchanged_by_reads_and_staging(fresh_engine: FantasyEngine) -> None:
+    fresh_engine.apply_toss_status_update("ind_bat_1", PlayingXIStatus.INJURED, None)
+    before = fresh_engine.state_version
+
+    fresh_engine.get_roster_state("usr_901")
+    fresh_engine.get_app_state("usr_901")
+    fresh_engine.get_user("usr_901")
+    fresh_engine.list_contests()
+    fresh_engine.list_entries("usr_901")
+    fresh_engine.list_all_players()
+    fresh_engine.check_booking_eligibility("usr_901", "ct_h2h_10")
+    replacement, _, _ = fresh_engine.compute_best_replacement("usr_901", "ind_bat_1")
+    assert replacement is not None
+    fresh_engine.stage_swap_proposal("usr_901", "ind_bat_1", "USER_CHAT")
+    fresh_engine.stage_booking_proposal("usr_901", "ct_h2h_10")
+
+    assert fresh_engine.state_version == before
+
+
+def test_state_version_unchanged_by_failed_writes(fresh_engine: FantasyEngine) -> None:
+    before = fresh_engine.state_version
+
+    with pytest.raises(KeyError):
+        fresh_engine.apply_toss_status_update("nope", PlayingXIStatus.INJURED, None)
+    assert not fresh_engine.apply_roster_swap("usr_901", "nope", "also_nope").success
+    assert not fresh_engine.confirm_booking("usr_901", "no_such_proposal").success
+
+    proposal = fresh_engine.stage_booking_proposal("usr_901", "ct_h2h_10")
+    assert proposal is not None
+    assert not fresh_engine.confirm_booking("usr_901", "wrong_id").success
+    assert not fresh_engine.confirm_booking("ghost_user", proposal.proposal_id).success
+
+    assert fresh_engine.state_version == before
