@@ -28,7 +28,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
 
-from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from pydantic import ValidationError
 from fastapi.sse import EventSourceResponse
@@ -70,6 +70,7 @@ from backend.models import (
     TossWebhookRequest,
 )
 from backend.rag_pipeline import get_rag_pipeline
+from backend.rate_limit import build_limiter, install_rate_limit, ip_key, limit_gate
 from backend.streaming import sse_chat_events
 from backend.telemetry import MetricsStore, get_metrics_store, request_scope
 
@@ -148,7 +149,39 @@ def create_app(
         allow_headers=["*"],
     )
 
-    api = APIRouter(prefix="/api/v1")
+    limiter = build_limiter(settings)
+    install_rate_limit(app, limiter)
+
+    def _chat_limit() -> str:
+        return settings.rate_limit_chat
+
+    def _login_limit() -> str:
+        return settings.rate_limit_login
+
+    def _default_limit() -> str:
+        return settings.rate_limit_default
+
+    # Default limit for every API route except those with their own limit and the health probe.
+    api = APIRouter(
+        prefix="/api/v1",
+        dependencies=[
+            Depends(
+                limit_gate(
+                    limiter,
+                    _default_limit,
+                    "default",
+                    skip_paths=frozenset(
+                        {
+                            "/api/v1/chat",
+                            "/api/v1/chat/stream",
+                            "/api/v1/auth/demo-login",
+                            "/api/v1/health/llm",
+                        }
+                    ),
+                )
+            )
+        ],
+    )
 
     def _handle_toss_event(
         payload: TossWebhookRequest, *, user_id: str | None
@@ -267,7 +300,10 @@ def create_app(
             )
 
     @api.post("/auth/demo-login", response_model=TokenResponse)
-    def demo_login(payload: DemoLoginRequest) -> TokenResponse:
+    @limiter.limit(_login_limit, key_func=ip_key)
+    def demo_login(
+        request: Request, response: Response, payload: DemoLoginRequest
+    ) -> TokenResponse:
         if payload.role == "admin" and not get_settings().demo_admin_login_allowed:
             raise HTTPException(status_code=403, detail="Admin demo login is disabled")
         return create_access_token(payload.user_id, payload.role)
@@ -439,7 +475,13 @@ def create_app(
         return _booking_response(user.user_id, result)
 
     @api.post("/chat", response_model=ChatResponse)
-    def chat(payload: ChatRequest, user: AuthUser = Depends(current_user)) -> ChatResponse:
+    @limiter.shared_limit(_chat_limit, scope="chat")
+    def chat(
+        request: Request,
+        response: Response,
+        payload: ChatRequest,
+        user: AuthUser = Depends(current_user),
+    ) -> ChatResponse:
         with request_scope("/chat", store=metrics_store):
             try:
                 return _get_graph().run_chat(
@@ -450,7 +492,11 @@ def create_app(
             except KeyError as exc:
                 raise HTTPException(status_code=404, detail=str(exc)) from exc
 
-    @api.post("/chat/stream", response_class=EventSourceResponse)
+    @api.post(
+        "/chat/stream",
+        response_class=EventSourceResponse,
+        dependencies=[Depends(limit_gate(limiter, _chat_limit, "chat"))],
+    )
     async def chat_stream(payload: ChatRequest, user: AuthUser = Depends(current_user)):
         """SSE twin of /chat: `step` events, then exactly one `final` or `error`."""
         graph = _get_graph()
