@@ -18,13 +18,13 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from fastembed import TextEmbedding
 from langchain_core.messages import HumanMessage, SystemMessage
 from qdrant_client import QdrantClient
 from qdrant_client.models import Distance, PointStruct, VectorParams
 from rank_bm25 import BM25Okapi
 
 from backend.config import get_settings
+from backend.embeddings import embed_query, embed_texts_cached, get_embedder
 from backend.llm_factory import AllProvidersFailedError, LLMFactory, get_llm_factory
 from backend.models import (
     CitationItem,
@@ -180,8 +180,10 @@ class HybridRagPipeline:
         }
 
         # Local embeddings via FastEmbed (no API key or Docker dependency)
-        self._embedder = TextEmbedding(model_name=self._embedding_model_name)
-        embeddings = [list(vec) for vec in self._embedder.embed([c.content for c in self._chunks])]
+        self._embedder = get_embedder(self._embedding_model_name)
+        embeddings = embed_texts_cached(
+            self._embedding_model_name, [c.content for c in self._chunks]
+        )
         vector_dim = len(embeddings[0]) if embeddings else 384
 
         # In-memory Qdrant vector store
@@ -256,7 +258,7 @@ class HybridRagPipeline:
 
         for sq in sub_queries:
             # 1. Dense search via Qdrant
-            query_vec = list(next(self._embedder.embed([sq])))
+            query_vec = embed_query(self._embedding_model_name, sq)
             dense_hits = self._qdrant.query_points(
                 collection_name=COLLECTION_NAME,
                 query=query_vec,
