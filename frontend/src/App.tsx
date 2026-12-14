@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, fetchMetrics } from './api'
-import { CopilotDrawer } from './components/CopilotDrawer'
+import { CopilotDrawer, type DrawerMessage } from './components/CopilotDrawer'
 import { Header } from './components/Header'
 import { MatchTossCenter } from './components/MatchTossCenter'
 import { SavedRosterPanel } from './components/SavedRosterPanel'
 import { StatsPanel } from './components/StatsPanel'
+import { useChatStream } from './useChatStream'
 import type {
   AppStateResponse,
   ChatMessage,
@@ -36,7 +37,7 @@ function initialWelcomeMessage(): ChatMessage {
 export default function App() {
   const [appState, setAppState] = useState<AppStateResponse | null>(null)
   const [llmHealth, setLlmHealth] = useState<LlmHealthResponse | null>(null)
-  const [messages, setMessages] = useState<(ChatMessage & { isError?: boolean })[]>([
+  const [messages, setMessages] = useState<DrawerMessage[]>([
     initialWelcomeMessage(),
   ])
   const [bookingBusy, setBookingBusy] = useState<'confirm' | 'cancel' | null>(null)
@@ -49,6 +50,12 @@ export default function App() {
   const [metrics, setMetrics] = useState<MetricsResponse | null>(null)
   const [metricsError, setMetricsError] = useState(false)
   const [errorBanner, setErrorBanner] = useState<string | null>(null)
+  const chat = useChatStream()
+  const chatError = chat.error
+
+  useEffect(() => {
+    if (chatError) setErrorBanner(chatError)
+  }, [chatError])
 
   const hydrate = useCallback(async () => {
     setErrorBanner(null)
@@ -189,7 +196,9 @@ export default function App() {
     setMessages((prev) => [...prev, userMsg])
     setIsSending(true)
     try {
-      const res = await api.sendChat(text)
+      const res = await chat.send(text)
+      // null: aborted/superseded (no state update) or failed (error banner via hook).
+      if (!res) return
       setActiveModeBadge(res.mode_badge)
       setMessages((prev) => [
         ...prev,
@@ -201,6 +210,7 @@ export default function App() {
           mode: res.mode,
           mode_badge: res.mode_badge,
           rag_trace: res.rag_trace,
+          captain_pick: res.captain_pick ?? null,
         },
       ])
       // Refresh authoritative state from backend (ensures any newly staged proposal card renders)
@@ -300,6 +310,8 @@ export default function App() {
               messages={messages}
               llmHealth={llmHealth}
               isSending={isSending}
+              steps={chat.steps}
+              currentStep={chat.currentStep}
               isApproving={isApproving}
               onSendMessage={handleSendMessage}
               onApproveSwap={handleApproveSwap}
