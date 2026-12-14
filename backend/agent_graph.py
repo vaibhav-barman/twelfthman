@@ -21,11 +21,13 @@ from __future__ import annotations
 
 import logging
 import re
+import time
 from typing import Any, Literal, TypedDict
 
 from langchain_core.messages import HumanMessage, SystemMessage
 from langgraph.graph import END, START, StateGraph
 
+from backend.complexity import ComplexityRouter
 from backend.fantasy_engine import (
     ContestResolution,
     FantasyEngine,
@@ -51,6 +53,8 @@ from backend.models import (
     UserProfile,
 )
 from backend.rag_pipeline import HybridRagPipeline, get_rag_pipeline
+from backend.semantic_cache import SemanticCache
+from backend.telemetry import current_collector
 
 logger = logging.getLogger("twelfthman.agent_graph")
 
@@ -69,15 +73,22 @@ class ReadOnlyEngineView:
         "_query_players",
         "_list_contests",
         "_list_entries",
+        "_engine_ref",
     )
 
     def __init__(self, target_engine: FantasyEngine) -> None:
+        self._engine_ref = target_engine
         self._read_roster = target_engine.get_roster_state
         self._read_user = target_engine.get_user
         self._read_match = target_engine.get_match
         self._query_players = target_engine.query_available_players
         self._list_contests = target_engine.list_contests
         self._list_entries = target_engine.list_entries
+
+    @property
+    def state_version(self) -> int:
+        """Read-only monotonic counter of engine writes (cache invalidation key)."""
+        return self._engine_ref.state_version
 
     def list_contests(self) -> list[Contest]:
         return self._list_contests()
@@ -247,6 +258,11 @@ class AgentState(TypedDict, total=False):
     provider_used: str
     model_used: str
     fallbacks_tried: list[FallbackAttempt]
+    cache_hit: bool
+    cache_similarity: float | None
+    cache_state_version: int | None
+    complexity: str | None
+    generation_tier: str | None
 
 
 # Patterns that indicate an informational question ABOUT swapping rules (must stay READ_ONLY_QA)
@@ -470,10 +486,16 @@ class TwelfthmanAgentGraph:
         fantasy_engine: FantasyEngine | None = None,
         rag_pipeline: HybridRagPipeline | None = None,
         llm_factory: LLMFactory | None = None,
+        semantic_cache: SemanticCache | None = None,
+        complexity_router: ComplexityRouter | None = None,
     ) -> None:
         target_engine = fantasy_engine or default_engine
         self._llm = llm_factory or get_llm_factory()
         self._rag = rag_pipeline or get_rag_pipeline()
+        self._cache = semantic_cache if semantic_cache is not None else SemanticCache()
+        self._complexity = (
+            complexity_router if complexity_router is not None else ComplexityRouter(self._llm)
+        )
 
         # Structurally isolated facades:
         self.read_only_view = ReadOnlyEngineView(target_engine)
@@ -489,6 +511,8 @@ class TwelfthmanAgentGraph:
         booking_view = self.booking_view
         rag = self._rag
         llm = self._llm
+        cache = self._cache
+        complexity_router = self._complexity
 
         def intent_router_node(state: AgentState) -> AgentState:
             trigger = state.get("trigger", "USER_CHAT")
@@ -567,9 +591,12 @@ class TwelfthmanAgentGraph:
                 f"Active Contest: {user.active_contest} | Remaining Credits: {roster.remaining_credits:.1f} Cr"
             )
 
-            bundle = rag.answer_question(message, user_context=user_ctx)
+            decision = complexity_router.classify(message)
+            bundle = rag.answer_question(message, user_context=user_ctx, tier=decision.tier)
             fallbacks.extend(bundle.fallbacks_tried)
             return {
+                "complexity": decision.level.value,
+                "generation_tier": decision.tier,
                 "answer": bundle.answer,
                 "proposal": None,
                 "sub_queries": bundle.sub_queries,
@@ -642,13 +669,16 @@ class TwelfthmanAgentGraph:
                 f"Verified Eligible Candidates (sorted by Venue Avg + Recent Form Avg):\n{stats_table}"
             )
 
+            decision = complexity_router.classify(message)
             try:
                 gen = llm.invoke_text(
                     [SystemMessage(content=system_prompt), HumanMessage(content=user_prompt)],
-                    tier="primary",
+                    tier=decision.tier,
                 )
                 fallbacks.extend(gen.fallbacks_tried)
                 return {
+                    "complexity": decision.level.value,
+                    "generation_tier": decision.tier,
                     "answer": gen.output,
                     "proposal": None,
                     "sub_queries": [sub_query_desc],
@@ -660,6 +690,8 @@ class TwelfthmanAgentGraph:
             except AllProvidersFailedError as exc:
                 fallbacks.extend(exc.fallbacks_tried)
                 return {
+                    "complexity": decision.level.value,
+                    "generation_tier": decision.tier,
                     "answer": (
                         "AI temporarily unavailable — all configured LLM providers failed to respond. "
                         f"No changes were made to your roster. Local read-only pool lookup results:\n{stats_table} "
@@ -1002,9 +1034,56 @@ class TwelfthmanAgentGraph:
                 "fallbacks_tried": fallbacks,
             }
 
+        def semantic_cache_lookup_node(state: AgentState) -> AgentState:
+            """Path A only: serve a previously computed answer for the same user and state."""
+            user_id = state.get("user_id", "usr_901")
+            version = ro_view.state_version
+            try:
+                hit = cache.get(
+                    state.get("message", ""), user_id=user_id, state_version=version
+                )
+            except Exception as exc:  # the cache must never break a chat turn
+                logger.warning("semantic cache lookup failed: %s", exc)
+                hit = None
+            if hit is None:
+                return {"cache_hit": False, "cache_state_version": version}
+            cached = hit.response
+            return {
+                "cache_hit": True,
+                "cache_similarity": hit.similarity,
+                "cache_state_version": version,
+                "answer": cached.answer,
+                "proposal": None,
+                "booking_proposal": None,
+                "sub_queries": list(cached.rag_trace.sub_queries),
+                "citations": list(cached.rag_trace.citations),
+                "provider_used": cached.rag_trace.provider_used,
+                "model_used": cached.rag_trace.model_used,
+                "complexity": cached.rag_trace.complexity,
+                "generation_tier": cached.rag_trace.generation_tier,
+            }
+
+        def route_after_cache(
+            state: AgentState,
+        ) -> Literal[
+            "read_only_policy_rag",
+            "read_only_player_advisory",
+            "read_only_contest_listing",
+            "__end__",
+        ]:
+            if state.get("cache_hit"):
+                return END  # type: ignore[return-value]
+            subtype = state.get("intent_subtype", IntentSubtype.POLICY_RAG)
+            if _is_contest_listing_question(state.get("message", "")):
+                return "read_only_contest_listing"
+            if subtype == IntentSubtype.PLAYER_ADVISORY:
+                return "read_only_player_advisory"
+            return "read_only_policy_rag"
+
         def route_after_intent(
             state: AgentState,
         ) -> Literal[
+            "semantic_cache_lookup",
             "read_only_policy_rag",
             "read_only_player_advisory",
             "read_only_contest_listing",
@@ -1017,14 +1096,11 @@ class TwelfthmanAgentGraph:
                 if subtype == IntentSubtype.CONTEST_BOOKING:
                     return "action_booking_proposal"
                 return "action_proposal"
-            if _is_contest_listing_question(state.get("message", "")):
-                return "read_only_contest_listing"
-            if subtype == IntentSubtype.PLAYER_ADVISORY:
-                return "read_only_player_advisory"
-            return "read_only_policy_rag"
+            return "semantic_cache_lookup"
 
         builder = StateGraph(AgentState)
         builder.add_node("intent_router", intent_router_node)
+        builder.add_node("semantic_cache_lookup", semantic_cache_lookup_node)
         builder.add_node("read_only_policy_rag", read_only_policy_rag_node)
         builder.add_node("read_only_player_advisory", read_only_player_advisory_node)
         builder.add_node("action_proposal", action_proposal_node)
@@ -1036,11 +1112,19 @@ class TwelfthmanAgentGraph:
             "intent_router",
             route_after_intent,
             {
+                "semantic_cache_lookup": "semantic_cache_lookup",
+                "action_proposal": "action_proposal",
+                "action_booking_proposal": "action_booking_proposal",
+            },
+        )
+        builder.add_conditional_edges(
+            "semantic_cache_lookup",
+            route_after_cache,
+            {
                 "read_only_policy_rag": "read_only_policy_rag",
                 "read_only_player_advisory": "read_only_player_advisory",
-                "action_proposal": "action_proposal",
                 "read_only_contest_listing": "read_only_contest_listing",
-                "action_booking_proposal": "action_booking_proposal",
+                END: END,
             },
         )
         builder.add_edge("read_only_policy_rag", END)
@@ -1052,6 +1136,9 @@ class TwelfthmanAgentGraph:
 
     def run_chat(self, message: str, user_id: str = "usr_901") -> ChatResponse:
         """Execute a user chat turn through the LangGraph Dual-Mode Intent Router."""
+        started = time.perf_counter()
+        collector = current_collector()
+        calls_before = len(collector.llm_calls) if collector is not None else 0
         final: AgentState = self._graph.invoke(
             {
                 "user_id": user_id,
@@ -1085,8 +1172,22 @@ class TwelfthmanAgentGraph:
             provider_used=final.get("provider_used", "deterministic"),
             model_used=final.get("model_used", "none"),
             fallbacks_tried=final.get("fallbacks_tried", []),
+            cache_hit=bool(final.get("cache_hit", False)),
+            cache_similarity=final.get("cache_similarity"),
+            complexity=final.get("complexity"),
+            generation_tier=final.get("generation_tier"),
         )
-        return ChatResponse(
+        if collector is not None:
+            collector.cache_hit = trace.cache_hit
+            collector.complexity = trace.complexity
+            collector.intent_mode = mode.value
+            own_calls = collector.llm_calls[calls_before:]
+            trace.llm_calls = len(own_calls)
+            trace.input_tokens = sum(c.input_tokens for c in own_calls)
+            trace.output_tokens = sum(c.output_tokens for c in own_calls)
+            trace.cost_usd = sum(c.cost_usd for c in own_calls)
+        trace.latency_ms = (time.perf_counter() - started) * 1000
+        response = ChatResponse(
             answer=final.get("answer", ""),
             mode=mode,
             mode_badge=badge,
@@ -1095,6 +1196,17 @@ class TwelfthmanAgentGraph:
             rag_trace=trace,
             roster_mutated=False,
         )
+        version = final.get("cache_state_version")
+        if (
+            mode == IntentMode.READ_ONLY_QA
+            and not trace.cache_hit
+            and version is not None
+        ):
+            try:
+                self._cache.put(message, response, user_id=user_id, state_version=version)
+            except Exception as exc:
+                logger.warning("semantic cache store failed: %s", exc)
+        return response
 
     def run_toss_webhook_proposal(
         self, player_id: str, user_id: str = "usr_901"
