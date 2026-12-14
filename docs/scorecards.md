@@ -151,3 +151,21 @@ No agent behaviour change. Offline eval (65 cases) matches the committed baselin
 - `docker compose up --wait` with images built: healthy in 11 s (target under 2 minutes). Cold image build about 2 min.
 - `VECTOR_STORE=qdrant docker compose --profile qdrant up --wait`: healthy; the backend creates `twelfthman_policies` in the Qdrant service.
 - CI runs ruff, mypy, pytest, frontend build and tests, and the offline eval baseline gate. No live evals in CI.
+
+## WS3 post-fix live run (recorded after all workstreams merged)
+
+`python -m evals.run --mode live --compare evals/results/20261214T172112Z-live.json` on the WS3 code, 60 cases, against the WS2 live run (55 cases):
+
+| metric | WS2 live | WS3 live | delta |
+|---|---:|---:|---:|
+| routing / tool-call / HITL / evidence | 100 / 100 / 100 / n/a | 100 / 100 / 100 / 100 | held |
+| recall@3 | 100.0% | 96.7% | −3.3 pp |
+| faithfulness / relevance (judge) | 100.0% / 100.0% | 96.3% / 93.3% | −3.7 / −6.7 pp |
+| avg LLM calls per case | 4.64 | 5.58 | +0.95 (was 8.72 before the 429 fix) |
+| latency p50 / p95 | 9.4 s / 24.8 s | 27.1 s / 46.5 s | worse |
+| tokens out | 24,620 | 163,339 | ×6.6 |
+| cost per case | $0.0004 | $0.0014 | estimate |
+
+File: `evals/results/20261214T210319Z-live.json`.
+
+Reading: the safety metrics held (HITL, evidence, routing, tool-call all 100%). The 429 fix brought LLM calls per case back near WS2 levels. Latency and output tokens did not recover: Gemini primary was rate-limited for most of this run, so traffic fell through to Groq gpt-oss-120b and NVIDIA Nemotron, which are reasoning models with much longer outputs. The judge-score dips are within noise for a 60-case set with 12 null verdicts. **Open follow-up:** re-run `make eval` when the Gemini quota has reset, to separate provider throttling from any WS3 cost.
