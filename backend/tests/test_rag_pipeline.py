@@ -123,3 +123,27 @@ def test_rag_graceful_degradation_when_all_providers_fail() -> None:
     assert "temporarily unavailable" in bundle.answer.lower()
     assert bundle.provider_used == "unavailable"
     assert len(bundle.fallbacks_tried) >= 1
+
+
+def test_second_pipeline_reuses_cached_embeddings(monkeypatch) -> None:
+    from backend import embeddings
+
+    embeddings.clear_embedding_cache()
+    first = HybridRagPipeline(llm_factory=_fake_factory())
+    chunk_texts = {c.content for c in first._chunks}
+
+    embedded: list[str] = []
+    embedder = embeddings.get_embedder(first._embedding_model_name)
+    original = embedder.embed
+
+    def spy(texts, *args, **kwargs):
+        texts = list(texts)
+        embedded.extend(texts)
+        return original(texts, *args, **kwargs)
+
+    monkeypatch.setattr(embedder, "embed", spy)
+    second = HybridRagPipeline(llm_factory=_fake_factory())
+
+    assert embeddings.get_embedder(second._embedding_model_name) is embedder
+    assert not (set(embedded) & chunk_texts)
+    assert len(second._chunks) == len(first._chunks)
