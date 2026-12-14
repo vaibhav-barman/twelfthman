@@ -1,0 +1,3319 @@
+{
+  "components": {
+    "schemas": {
+      "ActionErrorDetail": {
+        "properties": {
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "error_code",
+          "message"
+        ],
+        "title": "ActionErrorDetail",
+        "type": "object"
+      },
+      "ActionErrorResponse": {
+        "description": "Error body of the approve/confirm/cancel routes: `detail` is an object, not a string.",
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/ActionErrorDetail"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "ActionErrorResponse",
+        "type": "object"
+      },
+      "AppStateResponse": {
+        "properties": {
+          "available_pool_count": {
+            "title": "Available Pool Count",
+            "type": "integer"
+          },
+          "contests": {
+            "items": {
+              "$ref": "#/components/schemas/Contest"
+            },
+            "title": "Contests",
+            "type": "array"
+          },
+          "demo_notice": {
+            "default": "Demo only \u2014 all match data, rosters, and US/Canada compliance policies are synthetic. Not legal, tax, or financial advice.",
+            "title": "Demo Notice",
+            "type": "string"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/ContestEntry"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "match": {
+            "$ref": "#/components/schemas/MatchInfo"
+          },
+          "pending_booking": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BookingProposal"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pending_proposal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SwapProposal"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "project_name": {
+            "default": "TWELFTHMAN",
+            "title": "Project Name",
+            "type": "string"
+          },
+          "roster": {
+            "$ref": "#/components/schemas/RosterState"
+          },
+          "user": {
+            "$ref": "#/components/schemas/UserProfile"
+          }
+        },
+        "required": [
+          "project_name",
+          "demo_notice",
+          "user",
+          "match",
+          "roster",
+          "pending_proposal",
+          "available_pool_count",
+          "contests",
+          "entries",
+          "pending_booking"
+        ],
+        "title": "AppStateResponse",
+        "type": "object"
+      },
+      "ApproveSwapRequest": {
+        "properties": {
+          "in_player_id": {
+            "anyOf": [
+              {
+                "maxLength": 16,
+                "pattern": "^[a-z]{3}_[a-z]{2,4}_\\d{1,2}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "In Player Id"
+          },
+          "out_player_id": {
+            "anyOf": [
+              {
+                "maxLength": 16,
+                "pattern": "^[a-z]{3}_[a-z]{2,4}_\\d{1,2}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Out Player Id"
+          },
+          "proposal_id": {
+            "anyOf": [
+              {
+                "maxLength": 13,
+                "pattern": "^(prop|book)_[0-9a-f]{8}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proposal Id"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "maxLength": 16,
+                "pattern": "^usr_\\d{3,6}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "deprecated": true,
+            "description": "Deprecated and ignored: the user comes from the bearer token.",
+            "title": "User Id"
+          }
+        },
+        "title": "ApproveSwapRequest",
+        "type": "object"
+      },
+      "ApproveSwapResponse": {
+        "properties": {
+          "confirmation_message": {
+            "title": "Confirmation Message",
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/AppStateResponse"
+          },
+          "success": {
+            "title": "Success",
+            "type": "boolean"
+          },
+          "swap_result": {
+            "$ref": "#/components/schemas/SwapResult"
+          }
+        },
+        "required": [
+          "success",
+          "confirmation_message",
+          "swap_result",
+          "state"
+        ],
+        "title": "ApproveSwapResponse",
+        "type": "object"
+      },
+      "BookingActionResponse": {
+        "description": "Response for /confirm-booking and /cancel-booking.",
+        "properties": {
+          "confirmation_message": {
+            "title": "Confirmation Message",
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/AppStateResponse"
+          },
+          "success": {
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "confirmation_message",
+          "state"
+        ],
+        "title": "BookingActionResponse",
+        "type": "object"
+      },
+      "BookingProposal": {
+        "description": "A staged, NOT yet placed contest entry awaiting explicit user confirmation.",
+        "properties": {
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/EligibilityCheck"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "contest": {
+            "$ref": "#/components/schemas/Contest"
+          },
+          "entry_fee": {
+            "title": "Entry Fee",
+            "type": "number"
+          },
+          "explanation": {
+            "title": "Explanation",
+            "type": "string"
+          },
+          "proposal_id": {
+            "title": "Proposal Id",
+            "type": "string"
+          },
+          "provider_used": {
+            "default": "deterministic-engine",
+            "title": "Provider Used",
+            "type": "string"
+          },
+          "status": {
+            "default": "PENDING",
+            "enum": [
+              "PENDING",
+              "CONFIRMED",
+              "CANCELLED"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "team_credits_used": {
+            "title": "Team Credits Used",
+            "type": "number"
+          },
+          "team_size": {
+            "title": "Team Size",
+            "type": "integer"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "string"
+          },
+          "wallet_after": {
+            "title": "Wallet After",
+            "type": "number"
+          },
+          "wallet_before": {
+            "title": "Wallet Before",
+            "type": "number"
+          }
+        },
+        "required": [
+          "proposal_id",
+          "user_id",
+          "status",
+          "contest",
+          "entry_fee",
+          "wallet_before",
+          "wallet_after",
+          "team_size",
+          "team_credits_used",
+          "checks",
+          "explanation",
+          "provider_used"
+        ],
+        "title": "BookingProposal",
+        "type": "object"
+      },
+      "BreakerState": {
+        "enum": [
+          "CLOSED",
+          "OPEN",
+          "HALF_OPEN"
+        ],
+        "title": "BreakerState",
+        "type": "string"
+      },
+      "CancelBookingRequest": {
+        "properties": {
+          "proposal_id": {
+            "anyOf": [
+              {
+                "maxLength": 13,
+                "pattern": "^(prop|book)_[0-9a-f]{8}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proposal Id"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "maxLength": 16,
+                "pattern": "^usr_\\d{3,6}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "deprecated": true,
+            "description": "Deprecated and ignored: the user comes from the bearer token.",
+            "title": "User Id"
+          }
+        },
+        "title": "CancelBookingRequest",
+        "type": "object"
+      },
+      "CaptainCandidate": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "player_id": {
+            "title": "Player Id",
+            "type": "string"
+          },
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/PlayerRole"
+          },
+          "score": {
+            "title": "Score",
+            "type": "number"
+          },
+          "team": {
+            "title": "Team",
+            "type": "string"
+          }
+        },
+        "required": [
+          "player_id",
+          "name",
+          "team",
+          "role",
+          "score",
+          "reason"
+        ],
+        "title": "CaptainCandidate",
+        "type": "object"
+      },
+      "CaptainPickResult": {
+        "properties": {
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/CaptainCandidate"
+            },
+            "title": "Candidates",
+            "type": "array"
+          },
+          "captain": {
+            "$ref": "#/components/schemas/CaptainCandidate"
+          },
+          "provider_used": {
+            "default": "deterministic-engine",
+            "title": "Provider Used",
+            "type": "string"
+          },
+          "rationale": {
+            "title": "Rationale",
+            "type": "string"
+          },
+          "vice_captain": {
+            "$ref": "#/components/schemas/CaptainCandidate"
+          }
+        },
+        "required": [
+          "captain",
+          "vice_captain",
+          "candidates",
+          "rationale",
+          "provider_used"
+        ],
+        "title": "CaptainPickResult",
+        "type": "object"
+      },
+      "ChatRequest": {
+        "properties": {
+          "message": {
+            "maxLength": 1500,
+            "minLength": 1,
+            "title": "Message",
+            "type": "string"
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 8,
+                "pattern": "^[A-Za-z0-9_-]{8,64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session Id"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "maxLength": 16,
+                "pattern": "^usr_\\d{3,6}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "deprecated": true,
+            "description": "Deprecated and ignored: the user comes from the bearer token.",
+            "title": "User Id"
+          }
+        },
+        "required": [
+          "message"
+        ],
+        "title": "ChatRequest",
+        "type": "object"
+      },
+      "ChatResponse": {
+        "properties": {
+          "answer": {
+            "title": "Answer",
+            "type": "string"
+          },
+          "booking_proposal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BookingProposal"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "captain_pick": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CaptainPickResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "mode": {
+            "$ref": "#/components/schemas/IntentMode"
+          },
+          "mode_badge": {
+            "enum": [
+              "Read-Only Q&A Mode",
+              "Human-in-the-Loop Action Mode"
+            ],
+            "title": "Mode Badge",
+            "type": "string"
+          },
+          "proposal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SwapProposal"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rag_trace": {
+            "$ref": "#/components/schemas/RagTrace"
+          },
+          "roster_mutated": {
+            "default": false,
+            "title": "Roster Mutated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "answer",
+          "mode",
+          "mode_badge",
+          "proposal",
+          "booking_proposal",
+          "captain_pick",
+          "rag_trace",
+          "roster_mutated"
+        ],
+        "title": "ChatResponse",
+        "type": "object"
+      },
+      "CitationItem": {
+        "properties": {
+          "chunk_id": {
+            "title": "Chunk Id",
+            "type": "string"
+          },
+          "doc_type": {
+            "title": "Doc Type",
+            "type": "string"
+          },
+          "excerpt": {
+            "title": "Excerpt",
+            "type": "string"
+          },
+          "jurisdiction": {
+            "title": "Jurisdiction",
+            "type": "string"
+          },
+          "rerank_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rerank Score"
+          },
+          "rrf_score": {
+            "title": "Rrf Score",
+            "type": "number"
+          },
+          "section_title": {
+            "title": "Section Title",
+            "type": "string"
+          },
+          "source_file": {
+            "title": "Source File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "chunk_id",
+          "section_title",
+          "doc_type",
+          "jurisdiction",
+          "source_file",
+          "rrf_score",
+          "rerank_score",
+          "excerpt"
+        ],
+        "title": "CitationItem",
+        "type": "object"
+      },
+      "ComplianceConfigResponse": {
+        "properties": {
+          "default_min_age": {
+            "title": "Default Min Age",
+            "type": "integer"
+          },
+          "disclaimer": {
+            "title": "Disclaimer",
+            "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "denylist",
+              "allowlist"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "regions": {
+            "items": {
+              "$ref": "#/components/schemas/RegionRule"
+            },
+            "title": "Regions",
+            "type": "array"
+          },
+          "responsible_gaming": {
+            "$ref": "#/components/schemas/ResponsibleGamingInfo"
+          },
+          "synthetic": {
+            "default": true,
+            "title": "Synthetic",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "mode",
+          "default_min_age",
+          "regions",
+          "responsible_gaming",
+          "disclaimer",
+          "synthetic"
+        ],
+        "title": "ComplianceConfigResponse",
+        "type": "object"
+      },
+      "ConfirmBookingRequest": {
+        "properties": {
+          "proposal_id": {
+            "maxLength": 13,
+            "pattern": "^(prop|book)_[0-9a-f]{8}$",
+            "title": "Proposal Id",
+            "type": "string"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "maxLength": 16,
+                "pattern": "^usr_\\d{3,6}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "deprecated": true,
+            "description": "Deprecated and ignored: the user comes from the bearer token.",
+            "title": "User Id"
+          }
+        },
+        "required": [
+          "proposal_id"
+        ],
+        "title": "ConfirmBookingRequest",
+        "type": "object"
+      },
+      "ConstraintCheckSummary": {
+        "properties": {
+          "credit_cap_ok": {
+            "title": "Credit Cap Ok",
+            "type": "boolean"
+          },
+          "max_per_team_ok": {
+            "title": "Max Per Team Ok",
+            "type": "boolean"
+          },
+          "playing_xi_confirmed": {
+            "title": "Playing Xi Confirmed",
+            "type": "boolean"
+          },
+          "resulting_credits_left": {
+            "title": "Resulting Credits Left",
+            "type": "number"
+          },
+          "resulting_credits_used": {
+            "title": "Resulting Credits Used",
+            "type": "number"
+          },
+          "resulting_role_counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Resulting Role Counts",
+            "type": "object"
+          },
+          "resulting_team_counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Resulting Team Counts",
+            "type": "object"
+          },
+          "role_balance_ok": {
+            "title": "Role Balance Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "credit_cap_ok",
+          "resulting_credits_used",
+          "resulting_credits_left",
+          "role_balance_ok",
+          "resulting_role_counts",
+          "max_per_team_ok",
+          "resulting_team_counts",
+          "playing_xi_confirmed"
+        ],
+        "title": "ConstraintCheckSummary",
+        "type": "object"
+      },
+      "Contest": {
+        "properties": {
+          "entry_fee": {
+            "minimum": 0.0,
+            "title": "Entry Fee",
+            "type": "number"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "max_entries_per_user": {
+            "minimum": 1.0,
+            "title": "Max Entries Per User",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "prize_pool": {
+            "minimum": 0.0,
+            "title": "Prize Pool",
+            "type": "number"
+          },
+          "spots_filled": {
+            "minimum": 0.0,
+            "title": "Spots Filled",
+            "type": "integer"
+          },
+          "spots_left": {
+            "readOnly": true,
+            "title": "Spots Left",
+            "type": "integer"
+          },
+          "spots_total": {
+            "exclusiveMinimum": 0.0,
+            "title": "Spots Total",
+            "type": "integer"
+          },
+          "type": {
+            "$ref": "#/components/schemas/ContestType"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "type",
+          "entry_fee",
+          "prize_pool",
+          "spots_total",
+          "spots_filled",
+          "max_entries_per_user",
+          "spots_left"
+        ],
+        "title": "Contest",
+        "type": "object"
+      },
+      "ContestEntry": {
+        "properties": {
+          "contest_id": {
+            "title": "Contest Id",
+            "type": "string"
+          },
+          "contest_name": {
+            "title": "Contest Name",
+            "type": "string"
+          },
+          "entry_fee": {
+            "minimum": 0.0,
+            "title": "Entry Fee",
+            "type": "number"
+          },
+          "entry_id": {
+            "title": "Entry Id",
+            "type": "string"
+          },
+          "status": {
+            "const": "CONFIRMED",
+            "default": "CONFIRMED",
+            "title": "Status",
+            "type": "string"
+          },
+          "team_credits_used": {
+            "title": "Team Credits Used",
+            "type": "number"
+          }
+        },
+        "required": [
+          "entry_id",
+          "contest_id",
+          "contest_name",
+          "entry_fee",
+          "team_credits_used",
+          "status"
+        ],
+        "title": "ContestEntry",
+        "type": "object"
+      },
+      "ContestListResponse": {
+        "properties": {
+          "contests": {
+            "items": {
+              "$ref": "#/components/schemas/Contest"
+            },
+            "title": "Contests",
+            "type": "array"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/ContestEntry"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "wallet_balance": {
+            "title": "Wallet Balance",
+            "type": "number"
+          }
+        },
+        "required": [
+          "contests",
+          "entries",
+          "wallet_balance"
+        ],
+        "title": "ContestListResponse",
+        "type": "object"
+      },
+      "ContestType": {
+        "enum": [
+          "HEAD_TO_HEAD",
+          "MEGA",
+          "SMALL_LEAGUE",
+          "FREE"
+        ],
+        "title": "ContestType",
+        "type": "string"
+      },
+      "DemoLoginRequest": {
+        "properties": {
+          "role": {
+            "default": "user",
+            "enum": [
+              "user",
+              "admin"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "user_id": {
+            "enum": [
+              "usr_901",
+              "usr_902"
+            ],
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id"
+        ],
+        "title": "DemoLoginRequest",
+        "type": "object"
+      },
+      "EligibilityCheck": {
+        "properties": {
+          "blocking": {
+            "default": true,
+            "title": "Blocking",
+            "type": "boolean"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "passed": {
+            "title": "Passed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "label",
+          "passed",
+          "detail",
+          "blocking"
+        ],
+        "title": "EligibilityCheck",
+        "type": "object"
+      },
+      "ErrorResponse": {
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail",
+          "code"
+        ],
+        "title": "ErrorResponse",
+        "type": "object"
+      },
+      "EvidenceItem": {
+        "description": "One piece of evidence backing a swap proposal (policy chunk or engine stats).",
+        "properties": {
+          "chunk_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chunk Id"
+          },
+          "excerpt": {
+            "default": "",
+            "title": "Excerpt",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "policy",
+              "stats"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "section_title": {
+            "title": "Section Title",
+            "type": "string"
+          },
+          "source_file": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source File"
+          }
+        },
+        "required": [
+          "kind",
+          "chunk_id",
+          "section_title",
+          "excerpt",
+          "source_file"
+        ],
+        "title": "EvidenceItem",
+        "type": "object"
+      },
+      "FallbackAttempt": {
+        "properties": {
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider",
+          "model",
+          "error"
+        ],
+        "title": "FallbackAttempt",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "HelpLink": {
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "url"
+        ],
+        "title": "HelpLink",
+        "type": "object"
+      },
+      "IntentMode": {
+        "enum": [
+          "READ_ONLY_QA",
+          "ACTION_PROPOSAL"
+        ],
+        "title": "IntentMode",
+        "type": "string"
+      },
+      "IntentSubtype": {
+        "enum": [
+          "POLICY_RAG",
+          "PLAYER_ADVISORY",
+          "ROSTER_SWAP",
+          "CONTEST_BOOKING",
+          "CAPTAIN_PICK"
+        ],
+        "title": "IntentSubtype",
+        "type": "string"
+      },
+      "LlmHealthResponse": {
+        "properties": {
+          "active_count": {
+            "title": "Active Count",
+            "type": "integer"
+          },
+          "fast_order": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Fast Order",
+            "type": "array"
+          },
+          "primary_order": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Primary Order",
+            "type": "array"
+          },
+          "providers": {
+            "items": {
+              "$ref": "#/components/schemas/ProviderHealthItem"
+            },
+            "title": "Providers",
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "ready",
+              "degraded_no_llm"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "active_count",
+          "primary_order",
+          "fast_order",
+          "providers"
+        ],
+        "title": "LlmHealthResponse",
+        "type": "object"
+      },
+      "MatchInfo": {
+        "properties": {
+          "away_team": {
+            "title": "Away Team",
+            "type": "string"
+          },
+          "format": {
+            "title": "Format",
+            "type": "string"
+          },
+          "home_team": {
+            "title": "Home Team",
+            "type": "string"
+          },
+          "lock_countdown_seconds": {
+            "title": "Lock Countdown Seconds",
+            "type": "integer"
+          },
+          "match_id": {
+            "title": "Match Id",
+            "type": "string"
+          },
+          "pitch_report": {
+            "$ref": "#/components/schemas/PitchReport"
+          },
+          "series": {
+            "title": "Series",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "toss_feed": {
+            "items": {
+              "$ref": "#/components/schemas/TossFeedItem"
+            },
+            "title": "Toss Feed",
+            "type": "array"
+          },
+          "toss_status": {
+            "title": "Toss Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "match_id",
+          "title",
+          "series",
+          "format",
+          "home_team",
+          "away_team",
+          "lock_countdown_seconds",
+          "toss_status",
+          "pitch_report",
+          "toss_feed"
+        ],
+        "title": "MatchInfo",
+        "type": "object"
+      },
+      "MetricsResponse": {
+        "properties": {
+          "avg_cost_per_query_usd": {
+            "default": 0.0,
+            "title": "Avg Cost Per Query Usd",
+            "type": "number"
+          },
+          "cache_hit_rate": {
+            "default": 0.0,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Cache Hit Rate",
+            "type": "number"
+          },
+          "cache_hits": {
+            "default": 0,
+            "title": "Cache Hits",
+            "type": "integer"
+          },
+          "complexity_mix": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Complexity Mix",
+            "type": "object"
+          },
+          "failover_hops": {
+            "default": 0,
+            "title": "Failover Hops",
+            "type": "integer"
+          },
+          "latency_p50_ms": {
+            "default": 0.0,
+            "title": "Latency P50 Ms",
+            "type": "number"
+          },
+          "latency_p95_ms": {
+            "default": 0.0,
+            "title": "Latency P95 Ms",
+            "type": "number"
+          },
+          "llm_calls": {
+            "default": 0,
+            "title": "Llm Calls",
+            "type": "integer"
+          },
+          "model_mix": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Model Mix",
+            "type": "object"
+          },
+          "pricing_note": {
+            "default": "Costs are estimates from backend/pricing.json",
+            "title": "Pricing Note",
+            "type": "string"
+          },
+          "requests": {
+            "default": 0,
+            "title": "Requests",
+            "type": "integer"
+          },
+          "total_cost_usd": {
+            "default": 0.0,
+            "title": "Total Cost Usd",
+            "type": "number"
+          },
+          "total_input_tokens": {
+            "default": 0,
+            "title": "Total Input Tokens",
+            "type": "integer"
+          },
+          "total_output_tokens": {
+            "default": 0,
+            "title": "Total Output Tokens",
+            "type": "integer"
+          },
+          "window_size": {
+            "default": 0,
+            "title": "Window Size",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "window_size",
+          "requests",
+          "cache_hits",
+          "cache_hit_rate",
+          "latency_p50_ms",
+          "latency_p95_ms",
+          "avg_cost_per_query_usd",
+          "total_cost_usd",
+          "total_input_tokens",
+          "total_output_tokens",
+          "llm_calls",
+          "failover_hops",
+          "model_mix",
+          "complexity_mix",
+          "pricing_note"
+        ],
+        "title": "MetricsResponse",
+        "type": "object"
+      },
+      "PitchReport": {
+        "properties": {
+          "avg_first_innings_score": {
+            "title": "Avg First Innings Score",
+            "type": "integer"
+          },
+          "city": {
+            "title": "City",
+            "type": "string"
+          },
+          "dew_factor": {
+            "title": "Dew Factor",
+            "type": "string"
+          },
+          "pace_wicket_share_pct": {
+            "title": "Pace Wicket Share Pct",
+            "type": "integer"
+          },
+          "spin_wicket_share_pct": {
+            "title": "Spin Wicket Share Pct",
+            "type": "integer"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "surface": {
+            "title": "Surface",
+            "type": "string"
+          },
+          "venue": {
+            "title": "Venue",
+            "type": "string"
+          }
+        },
+        "required": [
+          "venue",
+          "city",
+          "surface",
+          "avg_first_innings_score",
+          "pace_wicket_share_pct",
+          "spin_wicket_share_pct",
+          "dew_factor",
+          "summary"
+        ],
+        "title": "PitchReport",
+        "type": "object"
+      },
+      "PlayerRole": {
+        "enum": [
+          "WK",
+          "BAT",
+          "AR",
+          "BOWL"
+        ],
+        "title": "PlayerRole",
+        "type": "string"
+      },
+      "PlayingXIStatus": {
+        "enum": [
+          "CONFIRMED",
+          "BENCHED",
+          "INJURED",
+          "NOT IN PLAYING XI"
+        ],
+        "title": "PlayingXIStatus",
+        "type": "string"
+      },
+      "ProviderHealthItem": {
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "boolean"
+          },
+          "breaker_state": {
+            "$ref": "#/components/schemas/BreakerState",
+            "default": "CLOSED"
+          },
+          "consecutive_failures": {
+            "default": 0,
+            "title": "Consecutive Failures",
+            "type": "integer"
+          },
+          "env_var": {
+            "title": "Env Var",
+            "type": "string"
+          },
+          "fast_model": {
+            "title": "Fast Model",
+            "type": "string"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "order": {
+            "title": "Order",
+            "type": "integer"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "supported_models": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Supported Models",
+            "type": "array"
+          }
+        },
+        "required": [
+          "order",
+          "provider",
+          "model",
+          "fast_model",
+          "active",
+          "env_var",
+          "supported_models",
+          "breaker_state",
+          "consecutive_failures"
+        ],
+        "title": "ProviderHealthItem",
+        "type": "object"
+      },
+      "RagTrace": {
+        "properties": {
+          "cache_hit": {
+            "default": false,
+            "title": "Cache Hit",
+            "type": "boolean"
+          },
+          "cache_similarity": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cache Similarity"
+          },
+          "citations": {
+            "items": {
+              "$ref": "#/components/schemas/CitationItem"
+            },
+            "title": "Citations",
+            "type": "array"
+          },
+          "complexity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Complexity"
+          },
+          "cost_usd": {
+            "default": 0.0,
+            "title": "Cost Usd",
+            "type": "number"
+          },
+          "fallbacks_tried": {
+            "items": {
+              "$ref": "#/components/schemas/FallbackAttempt"
+            },
+            "title": "Fallbacks Tried",
+            "type": "array"
+          },
+          "generation_tier": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Generation Tier"
+          },
+          "input_tokens": {
+            "default": 0,
+            "title": "Input Tokens",
+            "type": "integer"
+          },
+          "intent_mode": {
+            "$ref": "#/components/schemas/IntentMode"
+          },
+          "intent_subtype": {
+            "$ref": "#/components/schemas/IntentSubtype"
+          },
+          "latency_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latency Ms"
+          },
+          "llm_calls": {
+            "default": 0,
+            "title": "Llm Calls",
+            "type": "integer"
+          },
+          "model_used": {
+            "default": "none",
+            "title": "Model Used",
+            "type": "string"
+          },
+          "output_tokens": {
+            "default": 0,
+            "title": "Output Tokens",
+            "type": "integer"
+          },
+          "provider_used": {
+            "default": "deterministic",
+            "title": "Provider Used",
+            "type": "string"
+          },
+          "router_provider": {
+            "default": "deterministic",
+            "title": "Router Provider",
+            "type": "string"
+          },
+          "router_rationale": {
+            "default": "",
+            "title": "Router Rationale",
+            "type": "string"
+          },
+          "sub_queries": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Sub Queries",
+            "type": "array"
+          }
+        },
+        "required": [
+          "intent_mode",
+          "intent_subtype",
+          "router_rationale",
+          "router_provider",
+          "sub_queries",
+          "citations",
+          "provider_used",
+          "model_used",
+          "fallbacks_tried",
+          "cache_hit",
+          "cache_similarity",
+          "complexity",
+          "generation_tier",
+          "latency_ms",
+          "llm_calls",
+          "input_tokens",
+          "output_tokens",
+          "cost_usd"
+        ],
+        "title": "RagTrace",
+        "type": "object"
+      },
+      "RegionRule": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "min_age": {
+            "title": "Min Age",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "notes": {
+            "default": "",
+            "title": "Notes",
+            "type": "string"
+          },
+          "paid_contests_allowed": {
+            "title": "Paid Contests Allowed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "min_age",
+          "paid_contests_allowed",
+          "notes"
+        ],
+        "title": "RegionRule",
+        "type": "object"
+      },
+      "ResponsibleGamingInfo": {
+        "properties": {
+          "age_notice": {
+            "title": "Age Notice",
+            "type": "string"
+          },
+          "helpline_label": {
+            "title": "Helpline Label",
+            "type": "string"
+          },
+          "helpline_url": {
+            "title": "Helpline Url",
+            "type": "string"
+          },
+          "links": {
+            "items": {
+              "$ref": "#/components/schemas/HelpLink"
+            },
+            "title": "Links",
+            "type": "array"
+          }
+        },
+        "required": [
+          "helpline_label",
+          "helpline_url",
+          "links",
+          "age_notice"
+        ],
+        "title": "ResponsibleGamingInfo",
+        "type": "object"
+      },
+      "RosterPlayerView": {
+        "description": "Player card serialized with computed display fields.",
+        "properties": {
+          "batting_style": {
+            "default": "",
+            "title": "Batting Style",
+            "type": "string"
+          },
+          "bowling_style": {
+            "default": "",
+            "title": "Bowling Style",
+            "type": "string"
+          },
+          "composite_score": {
+            "readOnly": true,
+            "title": "Composite Score",
+            "type": "number"
+          },
+          "credits": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 15.0,
+            "title": "Credits",
+            "type": "number"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "injury_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Injury Note"
+          },
+          "is_captain": {
+            "default": false,
+            "title": "Is Captain",
+            "type": "boolean"
+          },
+          "is_flagged": {
+            "readOnly": true,
+            "title": "Is Flagged",
+            "type": "boolean"
+          },
+          "is_vice_captain": {
+            "default": false,
+            "title": "Is Vice Captain",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "playing_xi_status": {
+            "$ref": "#/components/schemas/PlayingXIStatus"
+          },
+          "recent_form_avg": {
+            "minimum": 0.0,
+            "title": "Recent Form Avg",
+            "type": "number"
+          },
+          "role": {
+            "$ref": "#/components/schemas/PlayerRole"
+          },
+          "team": {
+            "enum": [
+              "IND",
+              "AUS"
+            ],
+            "title": "Team",
+            "type": "string"
+          },
+          "venue_avg": {
+            "minimum": 0.0,
+            "title": "Venue Avg",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "team",
+          "role",
+          "credits",
+          "playing_xi_status",
+          "recent_form_avg",
+          "venue_avg",
+          "batting_style",
+          "bowling_style",
+          "injury_note",
+          "is_captain",
+          "is_vice_captain",
+          "composite_score",
+          "is_flagged"
+        ],
+        "title": "RosterPlayerView",
+        "type": "object"
+      },
+      "RosterState": {
+        "properties": {
+          "credit_cap": {
+            "default": 100.0,
+            "title": "Credit Cap",
+            "type": "number"
+          },
+          "flagged_players": {
+            "items": {
+              "$ref": "#/components/schemas/RosterPlayerView"
+            },
+            "title": "Flagged Players",
+            "type": "array"
+          },
+          "has_unconfirmed_player": {
+            "title": "Has Unconfirmed Player",
+            "type": "boolean"
+          },
+          "mode_badge": {
+            "enum": [
+              "Read-Only Q&A Mode",
+              "Human-in-the-Loop Action Mode"
+            ],
+            "title": "Mode Badge",
+            "type": "string"
+          },
+          "players": {
+            "items": {
+              "$ref": "#/components/schemas/RosterPlayerView"
+            },
+            "title": "Players",
+            "type": "array"
+          },
+          "remaining_credits": {
+            "title": "Remaining Credits",
+            "type": "number"
+          },
+          "role_counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Role Counts",
+            "type": "object"
+          },
+          "team_counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Team Counts",
+            "type": "object"
+          },
+          "total_credits_used": {
+            "title": "Total Credits Used",
+            "type": "number"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "players",
+          "total_credits_used",
+          "remaining_credits",
+          "credit_cap",
+          "role_counts",
+          "team_counts",
+          "flagged_players",
+          "mode_badge",
+          "has_unconfirmed_player"
+        ],
+        "title": "RosterState",
+        "type": "object"
+      },
+      "SwapErrorCode": {
+        "enum": [
+          "USER_NOT_FOUND",
+          "OUT_PLAYER_NOT_IN_ROSTER",
+          "IN_PLAYER_NOT_FOUND",
+          "IN_PLAYER_ALREADY_IN_ROSTER",
+          "IN_PLAYER_NOT_CONFIRMED",
+          "CREDIT_CAP_EXCEEDED",
+          "TEAM_LIMIT_EXCEEDED",
+          "ROLE_BALANCE_VIOLATION",
+          "NO_ELIGIBLE_REPLACEMENT",
+          "NO_PENDING_PROPOSAL"
+        ],
+        "title": "SwapErrorCode",
+        "type": "string"
+      },
+      "SwapProposal": {
+        "properties": {
+          "alternatives": {
+            "items": {
+              "$ref": "#/components/schemas/RosterPlayerView"
+            },
+            "title": "Alternatives",
+            "type": "array"
+          },
+          "composite_score_delta": {
+            "title": "Composite Score Delta",
+            "type": "number"
+          },
+          "constraints": {
+            "$ref": "#/components/schemas/ConstraintCheckSummary"
+          },
+          "credit_impact": {
+            "title": "Credit Impact",
+            "type": "number"
+          },
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceItem"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
+          "explanation": {
+            "title": "Explanation",
+            "type": "string"
+          },
+          "form_avg_delta": {
+            "title": "Form Avg Delta",
+            "type": "number"
+          },
+          "in_player": {
+            "$ref": "#/components/schemas/RosterPlayerView"
+          },
+          "key_factors": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Key Factors",
+            "type": "array"
+          },
+          "out_player": {
+            "$ref": "#/components/schemas/RosterPlayerView"
+          },
+          "proposal_id": {
+            "title": "Proposal Id",
+            "type": "string"
+          },
+          "provider_used": {
+            "default": "deterministic-engine",
+            "title": "Provider Used",
+            "type": "string"
+          },
+          "remaining_credits_after": {
+            "title": "Remaining Credits After",
+            "type": "number"
+          },
+          "status": {
+            "default": "PENDING",
+            "enum": [
+              "PENDING",
+              "APPROVED",
+              "DISMISSED"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "trigger": {
+            "enum": [
+              "TOSS_WEBHOOK",
+              "USER_CHAT"
+            ],
+            "title": "Trigger",
+            "type": "string"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "string"
+          },
+          "venue_avg_delta": {
+            "title": "Venue Avg Delta",
+            "type": "number"
+          }
+        },
+        "required": [
+          "proposal_id",
+          "user_id",
+          "trigger",
+          "status",
+          "out_player",
+          "in_player",
+          "credit_impact",
+          "remaining_credits_after",
+          "venue_avg_delta",
+          "form_avg_delta",
+          "composite_score_delta",
+          "constraints",
+          "explanation",
+          "provider_used",
+          "alternatives",
+          "evidence",
+          "key_factors"
+        ],
+        "title": "SwapProposal",
+        "type": "object"
+      },
+      "SwapResult": {
+        "properties": {
+          "confirmation_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmation Message"
+          },
+          "credit_delta": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Credit Delta"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SwapErrorCode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Message"
+          },
+          "success": {
+            "title": "Success",
+            "type": "boolean"
+          },
+          "swapped_in": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RosterPlayerView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "swapped_out": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RosterPlayerView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "updated_roster": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RosterState"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "success",
+          "error_code",
+          "error_message",
+          "confirmation_message",
+          "swapped_out",
+          "swapped_in",
+          "credit_delta",
+          "updated_roster"
+        ],
+        "title": "SwapResult",
+        "type": "object"
+      },
+      "TokenResponse": {
+        "properties": {
+          "access_token": {
+            "title": "Access Token",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "user",
+              "admin"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "token_type": {
+            "const": "bearer",
+            "default": "bearer",
+            "title": "Token Type",
+            "type": "string"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "access_token",
+          "token_type",
+          "expires_at",
+          "user_id",
+          "role"
+        ],
+        "title": "TokenResponse",
+        "type": "object"
+      },
+      "TossEventResponse": {
+        "properties": {
+          "affected_saved_roster": {
+            "title": "Affected Saved Roster",
+            "type": "boolean"
+          },
+          "answer": {
+            "title": "Answer",
+            "type": "string"
+          },
+          "event_id": {
+            "title": "Event Id",
+            "type": "string"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/IntentMode"
+          },
+          "mode_badge": {
+            "enum": [
+              "Read-Only Q&A Mode",
+              "Human-in-the-Loop Action Mode"
+            ],
+            "title": "Mode Badge",
+            "type": "string"
+          },
+          "new_status": {
+            "$ref": "#/components/schemas/PlayingXIStatus"
+          },
+          "player_id": {
+            "title": "Player Id",
+            "type": "string"
+          },
+          "player_name": {
+            "title": "Player Name",
+            "type": "string"
+          },
+          "proposal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SwapProposal"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rag_trace": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RagTrace"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "staged_for": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Staged For",
+            "type": "array"
+          },
+          "state": {
+            "$ref": "#/components/schemas/AppStateResponse"
+          }
+        },
+        "required": [
+          "event_id",
+          "affected_saved_roster",
+          "player_id",
+          "player_name",
+          "new_status",
+          "mode",
+          "mode_badge",
+          "answer",
+          "proposal",
+          "rag_trace",
+          "state",
+          "staged_for"
+        ],
+        "title": "TossEventResponse",
+        "type": "object"
+      },
+      "TossFeedItem": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "severity": {
+            "enum": [
+              "info",
+              "warning",
+              "alert",
+              "success"
+            ],
+            "title": "Severity",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "timestamp": {
+            "title": "Timestamp",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "timestamp",
+          "severity",
+          "source",
+          "message"
+        ],
+        "title": "TossFeedItem",
+        "type": "object"
+      },
+      "UserProfile": {
+        "properties": {
+          "active_contest": {
+            "title": "Active Contest",
+            "type": "string"
+          },
+          "age": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whole years as of today; None when no date of birth is on file.",
+            "readOnly": true,
+            "title": "Age"
+          },
+          "contest_entry_fee": {
+            "minimum": 0.0,
+            "title": "Contest Entry Fee",
+            "type": "number"
+          },
+          "date_of_birth": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date Of Birth"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kyc_verified": {
+            "title": "Kyc Verified",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "state_name": {
+            "title": "State Name",
+            "type": "string"
+          },
+          "wallet_balance": {
+            "minimum": 0.0,
+            "title": "Wallet Balance",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "state",
+          "state_name",
+          "kyc_verified",
+          "wallet_balance",
+          "active_contest",
+          "contest_entry_fee",
+          "date_of_birth",
+          "age"
+        ],
+        "title": "UserProfile",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      },
+      "ValidationErrorItem": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Loc",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Msg",
+            "type": "string"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationErrorItem",
+        "type": "object"
+      },
+      "ValidationErrorResponse": {
+        "description": "422 body of the signed webhook (same shape FastAPI emits for validated bodies).",
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationErrorItem"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "ValidationErrorResponse",
+        "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "HTTPBearer": {
+        "scheme": "bearer",
+        "type": "http"
+      }
+    }
+  },
+  "info": {
+    "description": "Event-Driven Pre-Toss Auto-Swap Agent + Compliance-Grounded Hybrid RAG (Demo only \u2014 synthetic data & policies, not legal advice).",
+    "title": "TWELFTHMAN \u2014 Autonomous Fantasy Cricket Match-Day Co-Pilot",
+    "version": "1.0.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/v1/approve-swap": {
+      "post": {
+        "operationId": "approve_swap",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ApproveSwapRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApproveSwapResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionErrorResponse"
+                }
+              }
+            },
+            "description": "The action failed engine validation"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing, invalid or expired bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionErrorResponse"
+                }
+              }
+            },
+            "description": "The proposal belongs to another user or approval was rejected"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionErrorResponse"
+                }
+              }
+            },
+            "description": "No pending proposal for this user"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionErrorResponse"
+                }
+              }
+            },
+            "description": "A different proposal is now pending"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Rate limit exceeded; see Retry-After"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Approve the pending roster swap (human-in-the-loop)",
+        "tags": [
+          "roster"
+        ]
+      }
+    },
+    "/api/v1/auth/demo-login": {
+      "post": {
+        "operationId": "demo_login",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DemoLoginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Admin demo login is disabled"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Rate limit exceeded; see Retry-After"
+          }
+        },
+        "summary": "Exchange a demo user id for a bearer token",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/cancel-booking": {
+      "post": {
+        "operationId": "cancel_booking",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/CancelBookingRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookingActionResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionErrorResponse"
+                }
+              }
+            },
+            "description": "The action failed engine validation"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing, invalid or expired bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionErrorResponse"
+                }
+              }
+            },
+            "description": "The proposal belongs to another user or approval was rejected"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionErrorResponse"
+                }
+              }
+            },
+            "description": "No pending proposal for this user"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionErrorResponse"
+                }
+              }
+            },
+            "description": "A different proposal is now pending"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Rate limit exceeded; see Retry-After"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Discard the pending contest booking",
+        "tags": [
+          "booking"
+        ]
+      }
+    },
+    "/api/v1/chat": {
+      "post": {
+        "operationId": "chat",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing, invalid or expired bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unknown user"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Rate limit exceeded; see Retry-After"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Ask the co-pilot (read-only Q&A or staged action proposal)",
+        "tags": [
+          "chat"
+        ]
+      }
+    },
+    "/api/v1/chat/stream": {
+      "post": {
+        "description": "SSE twin of /chat: `step` events, then exactly one `final` or `error`.",
+        "operationId": "chat_stream",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "itemSchema": {
+                  "properties": {
+                    "data": {
+                      "type": "string"
+                    },
+                    "event": {
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "retry": {
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                },
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "SSE stream: `step` events, then one `final` or `error`"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing, invalid or expired bearer token"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Rate limit exceeded; see Retry-After"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Stream the co-pilot's steps and answer as server-sent events",
+        "tags": [
+          "chat"
+        ]
+      }
+    },
+    "/api/v1/compliance/config": {
+      "get": {
+        "operationId": "compliance_config",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComplianceConfigResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Rate limit exceeded; see Retry-After"
+          }
+        },
+        "summary": "Region and age rules plus responsible-gaming info",
+        "tags": [
+          "compliance"
+        ]
+      }
+    },
+    "/api/v1/confirm-booking": {
+      "post": {
+        "operationId": "confirm_booking",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmBookingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookingActionResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionErrorResponse"
+                }
+              }
+            },
+            "description": "The action failed engine validation"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing, invalid or expired bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionErrorResponse"
+                }
+              }
+            },
+            "description": "The proposal belongs to another user or approval was rejected"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionErrorResponse"
+                }
+              }
+            },
+            "description": "No pending proposal for this user"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionErrorResponse"
+                }
+              }
+            },
+            "description": "A different proposal is now pending"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Rate limit exceeded; see Retry-After"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Confirm the pending contest booking (human-in-the-loop)",
+        "tags": [
+          "booking"
+        ]
+      }
+    },
+    "/api/v1/contests": {
+      "get": {
+        "operationId": "list_contests",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContestListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing, invalid or expired bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unknown user"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Rate limit exceeded; see Retry-After"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List contests, the caller's entries and wallet balance",
+        "tags": [
+          "booking"
+        ]
+      }
+    },
+    "/api/v1/health/llm": {
+      "get": {
+        "operationId": "llm_health",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LlmHealthResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Active LLM providers and fallback order",
+        "tags": [
+          "health"
+        ]
+      }
+    },
+    "/api/v1/metrics": {
+      "get": {
+        "operationId": "metrics",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MetricsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing, invalid or expired bearer token"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Rate limit exceeded; see Retry-After"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Cost, latency and cache metrics for recent requests",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/reset": {
+      "post": {
+        "operationId": "reset_demo",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppStateResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing, invalid or expired bearer token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Admin role required"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Rate limit exceeded; see Retry-After"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Restore the pristine demo state",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/simulate-toss": {
+      "post": {
+        "description": "Flip star batter in the caller's saved XI to INJURED using the same event handler.",
+        "operationId": "simulate_toss",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TossEventResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing, invalid or expired bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unknown user or player"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Rate limit exceeded; see Retry-After"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Simulate the star batter being ruled out at the toss",
+        "tags": [
+          "toss"
+        ]
+      }
+    },
+    "/api/v1/state": {
+      "get": {
+        "operationId": "get_state",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppStateResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing, invalid or expired bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unknown user"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Rate limit exceeded; see Retry-After"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get the caller's match, saved XI, contests and pending proposals",
+        "tags": [
+          "state"
+        ]
+      }
+    },
+    "/api/v1/webhooks/toss": {
+      "post": {
+        "description": "Signed toss feed: `X-TwelfthMan-Signature: sha256=<hmac of the raw body>`.",
+        "operationId": "toss_webhook",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TossEventResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid webhook signature"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unknown player"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            },
+            "description": "Body failed validation"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Rate limit exceeded; see Retry-After"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Webhook disabled (no secret configured in prod)"
+          }
+        },
+        "summary": "Receive a signed toss event",
+        "tags": [
+          "toss"
+        ]
+      }
+    },
+    "/health": {
+      "get": {
+        "operationId": "healthcheck",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Healthcheck",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Liveness probe",
+        "tags": [
+          "health"
+        ]
+      }
+    }
+  }
+}

@@ -1,6 +1,6 @@
 PY ?= .venv/bin/python
 
-.PHONY: test eval eval-offline calibrate
+.PHONY: test eval eval-offline calibrate openapi types
 
 test:
 	$(PY) -m pytest backend/tests evals/tests -q
@@ -14,3 +14,10 @@ eval-offline:
 
 calibrate:
 	$(PY) -m evals.calibrate
+
+# Regenerate docs/openapi.json from the app, then the frontend types from it.
+openapi:
+	$(PY) -m backend.openapi_dump
+
+types:
+	npm --prefix frontend run gen:types

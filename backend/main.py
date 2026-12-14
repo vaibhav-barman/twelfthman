@@ -35,7 +35,6 @@ from fastapi.sse import EventSourceResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
 
 from backend.agent_graph import TwelfthmanAgentGraph, get_agent_graph
 from backend.approvals import ApprovalError, mint_approval
@@ -49,6 +48,7 @@ from backend.models import (
     AppStateResponse,
     ApproveSwapRequest,
     AuthUser,
+    BaseModel,
     BookingActionResponse,
     BookingErrorCode,
     BookingResult,
@@ -56,9 +56,11 @@ from backend.models import (
     ComplianceConfigResponse,
     ChatRequest,
     ChatResponse,
+    ActionErrorResponse,
     ConfirmBookingRequest,
     ContestListResponse,
     DemoLoginRequest,
+    ErrorResponse,
     IntentMode,
     LlmHealthResponse,
     PlayingXIStatus,
@@ -68,6 +70,7 @@ from backend.models import (
     SwapResult,
     TokenResponse,
     TossWebhookRequest,
+    ValidationErrorResponse,
 )
 from backend.rag_pipeline import get_rag_pipeline
 from backend.rate_limit import build_limiter, install_rate_limit, ip_key, limit_gate
@@ -80,6 +83,24 @@ logging.basicConfig(
     format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
 )
 logger = logging.getLogger("twelfthman.api")
+
+
+def _error(model: type[BaseModel], description: str) -> dict:
+    return {"model": model, "description": description}
+
+
+# Shared documented error responses. Plain `HTTPException(detail="...")` bodies are
+# ErrorResponse; the proposal/booking routes raise `detail={error_code, message}`, which
+# the frontend reads, so those are documented truthfully as ActionErrorResponse.
+R401 = {401: _error(ErrorResponse, "Missing, invalid or expired bearer token")}
+R403_ADMIN = {403: _error(ErrorResponse, "Admin role required")}
+R429 = {429: _error(ErrorResponse, "Rate limit exceeded; see Retry-After")}
+R_ACTION = {
+    400: _error(ActionErrorResponse, "The action failed engine validation"),
+    403: _error(ActionErrorResponse, "The proposal belongs to another user or approval was rejected"),
+    404: _error(ActionErrorResponse, "No pending proposal for this user"),
+    409: _error(ActionErrorResponse, "A different proposal is now pending"),
+}
 
 
 class TossEventResponse(BaseModel):
@@ -140,6 +161,7 @@ def create_app(
             "(Demo only — synthetic data & policies, not legal advice)."
         ),
         lifespan=lifespan,
+        generate_unique_id_function=lambda route: route.name,
         # The CDN-backed docs pages are demo-only; the schema stays available.
         docs_url=None if settings.is_prod else "/docs",
         redoc_url=None if settings.is_prod else "/redoc",
@@ -311,7 +333,13 @@ def create_app(
                 },
             )
 
-    @api.post("/auth/demo-login", response_model=TokenResponse)
+    @api.post(
+        "/auth/demo-login",
+        response_model=TokenResponse,
+        tags=["auth"],
+        summary="Exchange a demo user id for a bearer token",
+        responses={403: _error(ErrorResponse, "Admin demo login is disabled"), **R429},
+    )
     @limiter.limit(_login_limit, key_func=ip_key)
     def demo_login(
         request: Request, response: Response, payload: DemoLoginRequest
@@ -320,14 +348,32 @@ def create_app(
             raise HTTPException(status_code=403, detail="Admin demo login is disabled")
         return create_access_token(payload.user_id, payload.role)
 
-    @api.get("/state", response_model=AppStateResponse)
+    @api.get(
+        "/state",
+        response_model=AppStateResponse,
+        tags=["state"],
+        summary="Get the caller's match, saved XI, contests and pending proposals",
+        responses={**R401, 404: _error(ErrorResponse, "Unknown user"), **R429},
+    )
     def get_state(user: AuthUser = Depends(current_user)) -> AppStateResponse:
         try:
             return eng.get_app_state(user.user_id)
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
 
-    @api.post("/webhooks/toss", response_model=TossEventResponse)
+    @api.post(
+        "/webhooks/toss",
+        response_model=TossEventResponse,
+        tags=["toss"],
+        summary="Receive a signed toss event",
+        responses={
+            401: _error(ErrorResponse, "Invalid webhook signature"),
+            404: _error(ErrorResponse, "Unknown player"),
+            422: _error(ValidationErrorResponse, "Body failed validation"),
+            503: _error(ErrorResponse, "Webhook disabled (no secret configured in prod)"),
+            **R429,
+        },
+    )
     async def toss_webhook(request: Request) -> TossEventResponse:
         """Signed toss feed: `X-TwelfthMan-Signature: sha256=<hmac of the raw body>`."""
         raw = await request.body()  # the signature covers the raw bytes, before any parsing
@@ -352,7 +398,13 @@ def create_app(
 
         return await run_in_threadpool(run)
 
-    @api.post("/simulate-toss", response_model=TossEventResponse)
+    @api.post(
+        "/simulate-toss",
+        response_model=TossEventResponse,
+        tags=["toss"],
+        summary="Simulate the star batter being ruled out at the toss",
+        responses={**R401, 404: _error(ErrorResponse, "Unknown user or player"), **R429},
+    )
     def simulate_toss(user: AuthUser = Depends(current_user)) -> TossEventResponse:
         """Flip star batter in the caller's saved XI to INJURED using the same event handler."""
         try:
@@ -376,7 +428,13 @@ def create_app(
         with request_scope("/simulate-toss", store=metrics_store):
             return _handle_toss_event(payload, user_id=user.user_id)
 
-    @api.post("/approve-swap", response_model=ApproveSwapResponse)
+    @api.post(
+        "/approve-swap",
+        response_model=ApproveSwapResponse,
+        tags=["roster"],
+        summary="Approve the pending roster swap (human-in-the-loop)",
+        responses={**R401, **R_ACTION, **R429},
+    )
     def approve_swap(
         payload: ApproveSwapRequest | None = None,
         user: AuthUser = Depends(current_user),
@@ -421,7 +479,13 @@ def create_app(
             state=eng.get_app_state(uid),
         )
 
-    @api.get("/contests", response_model=ContestListResponse)
+    @api.get(
+        "/contests",
+        response_model=ContestListResponse,
+        tags=["booking"],
+        summary="List contests, the caller's entries and wallet balance",
+        responses={**R401, 404: _error(ErrorResponse, "Unknown user"), **R429},
+    )
     def list_contests(user: AuthUser = Depends(current_user)) -> ContestListResponse:
         try:
             return ContestListResponse(
@@ -456,7 +520,13 @@ def create_app(
             state=eng.get_app_state(user_id),
         )
 
-    @api.post("/confirm-booking", response_model=BookingActionResponse)
+    @api.post(
+        "/confirm-booking",
+        response_model=BookingActionResponse,
+        tags=["booking"],
+        summary="Confirm the pending contest booking (human-in-the-loop)",
+        responses={**R401, **R_ACTION, **R429},
+    )
     def confirm_booking(
         payload: ConfirmBookingRequest, user: AuthUser = Depends(current_user)
     ) -> BookingActionResponse:
@@ -472,11 +542,23 @@ def create_app(
             ) from exc
         return _booking_response(uid, result)
 
-    @api.get("/compliance/config", response_model=ComplianceConfigResponse)
+    @api.get(
+        "/compliance/config",
+        response_model=ComplianceConfigResponse,
+        tags=["compliance"],
+        summary="Region and age rules plus responsible-gaming info",
+        responses={**R429},
+    )
     def compliance_config() -> ComplianceConfigResponse:
         return compliance_config_response()
 
-    @api.post("/cancel-booking", response_model=BookingActionResponse)
+    @api.post(
+        "/cancel-booking",
+        response_model=BookingActionResponse,
+        tags=["booking"],
+        summary="Discard the pending contest booking",
+        responses={**R401, **R_ACTION, **R429},
+    )
     def cancel_booking(
         payload: CancelBookingRequest | None = None,
         user: AuthUser = Depends(current_user),
@@ -486,7 +568,13 @@ def create_app(
         result = eng.cancel_booking(user.user_id, req.proposal_id)
         return _booking_response(user.user_id, result)
 
-    @api.post("/chat", response_model=ChatResponse)
+    @api.post(
+        "/chat",
+        response_model=ChatResponse,
+        tags=["chat"],
+        summary="Ask the co-pilot (read-only Q&A or staged action proposal)",
+        responses={**R401, 404: _error(ErrorResponse, "Unknown user"), **R429},
+    )
     @limiter.shared_limit(_chat_limit, scope="chat")
     def chat(
         request: Request,
@@ -507,6 +595,25 @@ def create_app(
     @api.post(
         "/chat/stream",
         response_class=EventSourceResponse,
+        tags=["chat"],
+        summary="Stream the co-pilot's steps and answer as server-sent events",
+        responses={
+            200: {
+                "description": "SSE stream: `step` events, then one `final` or `error`",
+                "content": {"text/event-stream": {"schema": {"type": "string"}}},
+            },
+            **{
+                code: {
+                    "description": spec["description"],
+                    "content": {
+                        "application/json": {
+                            "schema": {"$ref": "#/components/schemas/ErrorResponse"}
+                        }
+                    },
+                }
+                for code, spec in {**R401, **R429}.items()
+            },
+        },
         dependencies=[Depends(limit_gate(limiter, _chat_limit, "chat"))],
     )
     async def chat_stream(payload: ChatRequest, user: AuthUser = Depends(current_user)):
@@ -523,7 +630,13 @@ def create_app(
         ):
             yield event
 
-    @api.post("/reset", response_model=AppStateResponse)
+    @api.post(
+        "/reset",
+        response_model=AppStateResponse,
+        tags=["admin"],
+        summary="Restore the pristine demo state",
+        responses={**R401, **R403_ADMIN, **R429},
+    )
     def reset_demo(caller: AuthUser = Depends(current_user)) -> AppStateResponse:
         # Admins always; plain users only in demo mode (the UI has no admin login).
         if caller.role != "admin" and not get_settings().demo_admin_login_allowed:
@@ -532,17 +645,28 @@ def create_app(
         eng.reset_state()
         return eng.get_app_state(caller.user_id)
 
-    @api.get("/metrics", response_model=MetricsResponse)
+    @api.get(
+        "/metrics",
+        response_model=MetricsResponse,
+        tags=["admin"],
+        summary="Cost, latency and cache metrics for recent requests",
+        responses={**R401, **R429},
+    )
     def metrics(_user: AuthUser = Depends(current_user)) -> MetricsResponse:
         return (metrics_store if metrics_store is not None else get_metrics_store()).snapshot()
 
-    @api.get("/health/llm", response_model=LlmHealthResponse)
+    @api.get(
+        "/health/llm",
+        response_model=LlmHealthResponse,
+        tags=["health"],
+        summary="Active LLM providers and fallback order",
+    )
     def llm_health() -> LlmHealthResponse:
         return _get_llm().get_health()
 
     app.include_router(api)
 
-    @app.get("/health")
+    @app.get("/health", tags=["health"], summary="Liveness probe")
     def healthcheck() -> dict[str, str]:
         return {"status": "ok", "service": settings.project_name}
 
@@ -553,7 +677,7 @@ def create_app(
         if assets_dir.exists():
             app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="assets")
 
-        @app.get("/{full_path:path}")
+        @app.get("/{full_path:path}", include_in_schema=False)
         def serve_spa(full_path: str):
             candidate = (dist_dir / full_path).resolve()
             if (

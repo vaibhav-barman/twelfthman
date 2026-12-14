@@ -6,7 +6,16 @@ from enum import Enum
 from datetime import date, datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, computed_field
+from pydantic import BaseModel as _PydanticBase
+from pydantic import ConfigDict, Field, computed_field
+
+
+class BaseModel(_PydanticBase):
+    """Project base model. Fields with defaults are always present in responses, so the
+    serialization (response) JSON schema marks them required; this keeps the generated
+    frontend types free of spurious optionals."""
+
+    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
 
 
 class PlayerRole(str, Enum):
@@ -684,6 +693,29 @@ class BookingActionResponse(BaseModel):
 class ErrorResponse(BaseModel):
     detail: str
     code: str | None = None
+
+
+class ActionErrorDetail(BaseModel):
+    error_code: str
+    message: str
+
+
+class ActionErrorResponse(BaseModel):
+    """Error body of the approve/confirm/cancel routes: `detail` is an object, not a string."""
+
+    detail: ActionErrorDetail
+
+
+class ValidationErrorItem(BaseModel):
+    loc: list[str | int]
+    msg: str
+    type: str
+
+
+class ValidationErrorResponse(BaseModel):
+    """422 body of the signed webhook (same shape FastAPI emits for validated bodies)."""
+
+    detail: list[ValidationErrorItem]
 
 
 class AuthUser(BaseModel):

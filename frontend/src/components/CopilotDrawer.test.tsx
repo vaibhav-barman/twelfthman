@@ -51,13 +51,16 @@ const proposal: SwapProposal = {
   explanation: 'Better at this venue.',
   provider_used: 'test',
   alternatives: [],
+  evidence: [],
+  key_factors: [],
 }
 
 const pick: CaptainPickResult = {
-  captain: { player_id: '1', name: 'Virat Kohli', team: 'IND', role: 'BAT', score: 92.5 },
-  vice_captain: { player_id: '2', name: 'Jasprit Bumrah', team: 'IND', role: 'BOWL', score: 88 },
+  captain: { player_id: '1', name: 'Virat Kohli', team: 'IND', role: 'BAT', score: 92.5, reason: '' },
+  vice_captain: { player_id: '2', name: 'Jasprit Bumrah', team: 'IND', role: 'BOWL', score: 88, reason: '' },
   candidates: [],
   rationale: 'Highest venue average.',
+  provider_used: 'test',
 }
 
 function renderDrawer(over: Partial<React.ComponentProps<typeof CopilotDrawer>> = {}) {
