@@ -1,4 +1,5 @@
-import { ArrowLeft, RotateCcw, ShieldCheck, Zap } from 'lucide-react'
+import { ArrowLeft, LogOut, RotateCcw, ShieldCheck, Zap } from 'lucide-react'
+import { clearSession } from '../auth'
 import { money } from '../landing/format'
 import { Mark } from '../landing/Mark'
 import { InstallButton } from './InstallButton'
@@ -98,6 +99,15 @@ export function Header({
                 aria-hidden="true"
               />
               Reset demo
+            </button>
+
+            <button
+              type="button"
+              onClick={clearSession}
+              className="inline-flex h-11 items-center gap-2 whitespace-nowrap rounded-full px-3 text-sm font-semibold text-tm-muted sm:px-4 transition-colors hover:bg-tm-mist hover:text-tm-ink"
+            >
+              <LogOut className="h-4 w-4" aria-hidden="true" />
+              Log out
             </button>
           </div>
         </div>

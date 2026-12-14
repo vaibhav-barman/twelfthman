@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { ChatResponse, StreamStepEvent } from '../types'
 import type { MatchDay } from './useMatchDay'
@@ -18,6 +18,7 @@ const hook = vi.hoisted(() => ({
 vi.mock('../useChatStream', () => ({ useChatStream: () => hook.state }))
 
 import { ChatWidget } from './ChatWidget'
+import { clearSession, setSession } from '../auth'
 
 beforeAll(() => {
   window.matchMedia = ((q: string) => ({
@@ -29,7 +30,18 @@ beforeAll(() => {
   Element.prototype.scrollIntoView = vi.fn()
 })
 
+beforeEach(() => {
+  setSession({
+    access_token: 't',
+    token_type: 'bearer',
+    expires_at: new Date(Date.now() + 3600_000).toISOString(),
+    user_id: 'usr_901',
+    role: 'user',
+  })
+})
+
 afterEach(() => {
+  clearSession()
   cleanup()
   hook.state.send = vi.fn()
   hook.state.steps = []
@@ -50,6 +62,17 @@ function open() {
   render(<ChatWidget matchDay={matchDay} />)
   fireEvent.click(screen.getByRole('button', { name: /ask twelfthman/i }))
 }
+
+describe('ChatWidget login prompt', () => {
+  it('asks for login on first send without a session and does not send', async () => {
+    clearSession()
+    open()
+    fireEvent.change(screen.getByLabelText('Message Twelfthman'), { target: { value: 'hello' } })
+    fireEvent.submit(screen.getByLabelText('Message Twelfthman').closest('form')!)
+    await waitFor(() => expect(screen.getByRole('button', { name: /usr_901/ })).toBeTruthy())
+    expect(hook.state.send).not.toHaveBeenCalled()
+  })
+})
 
 describe('ChatWidget streaming', () => {
   it('shows the step indicator while the stream is loading', async () => {

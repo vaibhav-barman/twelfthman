@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowRight, ArrowUpRight, Plus } from 'lucide-react'
 import { api } from '../api'
+import { useSession } from '../auth'
 import { InstallButton } from '../components/InstallButton'
 import type { Contest, ContestEntry } from '../types'
 import { ChatWidget, type ChatWidgetHandle } from './ChatWidget'
@@ -111,6 +112,7 @@ function ContestRow({
 export function LandingPage() {
   const compliance = useComplianceConfig()
   const matchDay = useMatchDay()
+  const session = useSession()
   const { snapshot, loading, error, refresh, apply } = matchDay
   const chat = useRef<ChatWidgetHandle>(null)
   const lockSeconds = useLockSeconds(snapshot)
@@ -284,6 +286,14 @@ export function LandingPage() {
             </div>
 
             <div>
+              {!session && (
+                <p
+                  role="status"
+                  className="mb-4 rounded-2xl bg-tm-mist px-5 py-4 text-sm font-semibold text-tm-muted"
+                >
+                  Log in to see live match data. Ask the chat a question and it will prompt you.
+                </p>
+              )}
               {error && (
                 <div
                   role="alert"

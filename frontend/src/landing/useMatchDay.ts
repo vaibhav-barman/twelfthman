@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, isUnreachable } from '../api'
+import { getSession, onSessionChange } from '../auth'
 import type { AppStateResponse, LlmHealthResponse } from '../types'
 
 export interface MatchDaySnapshot {
@@ -38,6 +39,14 @@ export function useMatchDay(): MatchDay {
   const refresh = useCallback(async () => {
     latest.current += 1
     const ticket = latest.current
+    if (!getSession()) {
+      // Logged out: the page still renders, without live match data.
+      setSnapshot(null)
+      setError(null)
+      setLoading(false)
+      api.getLlmHealth().then(setHealth, () => setHealth(null))
+      return
+    }
     const requestedAt = performance.now()
     try {
       const [state, catalogue] = await Promise.all([api.getState(), api.getContests()])
@@ -72,7 +81,11 @@ export function useMatchDay(): MatchDay {
     void refresh()
     const onFocus = () => void refresh()
     window.addEventListener('focus', onFocus)
-    return () => window.removeEventListener('focus', onFocus)
+    const offSession = onSessionChange(() => void refresh())
+    return () => {
+      window.removeEventListener('focus', onFocus)
+      offSession()
+    }
   }, [refresh])
 
   return { snapshot, health, loading, error, refresh, apply }
