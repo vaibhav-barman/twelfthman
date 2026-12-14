@@ -137,7 +137,19 @@ class FantasyEngine:
         self._pending_booking: BookingProposal | None = None
         # API handlers run in a threadpool: booking writes must be check-then-act atomic.
         self._booking_lock = threading.RLock()
+        self._version_lock = threading.Lock()
+        self._state_version = 0
         self.reset_state()
+        self._state_version = 0  # a fresh engine starts at 0; only later writes bump it
+
+    @property
+    def state_version(self) -> int:
+        """Monotonic counter of successful state writes (used to key the semantic cache)."""
+        return self._state_version
+
+    def _bump_state_version(self) -> None:
+        with self._version_lock:
+            self._state_version += 1
 
     def reset_state(self) -> AppStateResponse:
         """Restore pristine in-memory state from mock_data.json."""
@@ -158,6 +170,7 @@ class FantasyEngine:
             }
             self._entries = [ContestEntry.model_validate(e) for e in snapshot["entries"]]
             self._pending_booking = None
+        self._bump_state_version()
         return self.get_app_state(self._user.id)
 
     def _validate_user(self, user_id: str) -> UserProfile:
@@ -576,6 +589,7 @@ class FantasyEngine:
         ):
             self._pending_proposal = None
 
+        self._bump_state_version()
         credit_delta = round(in_player.credits - out_player.credits, 2)
         updated_roster = self.get_roster_state(user_id)
 
@@ -620,6 +634,7 @@ class FantasyEngine:
 
         player.playing_xi_status = new_status
         player.injury_note = reason
+        self._bump_state_version()
         affects_roster = player_id in self._saved_roster_ids
 
         if new_status in (PlayingXIStatus.INJURED, PlayingXIStatus.NOT_IN_PLAYING_XI):
@@ -1074,6 +1089,7 @@ class FantasyEngine:
             contest.spots_filled += 1
             self._entries.append(entry)
             self._pending_booking = None
+            self._bump_state_version()
 
             message = (
                 f"Entry confirmed: {contest.name} (${contest.entry_fee:.2f}). "
