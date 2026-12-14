@@ -43,3 +43,40 @@ Notes:
 | answer relevance | 100% | 0.025 | 10 | 0 |
 
 During calibration Groq hit its free-tier limit (100 requests/day for `openai/gpt-oss-120b`), so most verdicts came from NVIDIA NIM. One NIM call timed out, which produced the single null.
+
+## WS2: Cost and latency (semantic cache, complexity router, telemetry)
+
+Live run compared with the WS1 live baseline (`python -m evals.run --mode live --compare evals/results/20261214T161753Z-live.json`):
+
+| metric | WS1 live | WS2 live | delta |
+|---|---:|---:|---:|
+| cases | 55 | 55 | ±0 |
+| retrieval precision@3 | 41.7% | 41.7% | ±0.0 pp |
+| retrieval recall@3 | 100.0% | 100.0% | ±0.0 pp |
+| routing accuracy | 100.0% | 100.0% | ±0.0 pp |
+| tool-call correctness | 100.0% | 100.0% | ±0.0 pp |
+| **HITL rate** | **100.0%** | **100.0%** | ±0.0 pp |
+| faithfulness (judge) | 98.1% | 100.0% | +1.9 pp |
+| answer relevance (judge) | 95.2% | 100.0% | +4.8 pp |
+| context precision (judge) | 44.7% | 46.0% | +1.3 pp |
+| context recall (judge) | 100.0% | 100.0% | ±0.0 pp |
+| latency p50 | 11,502 ms | 9,391 ms | −2,111 ms |
+| latency p95 | 42,188 ms | 24,833 ms | −17,355 ms |
+| avg cost per case | n/a | $0.0004 | new |
+| tokens in / out | n/a | 144,910 / 24,620 | new |
+| avg LLM calls per case | n/a | 4.64 | new |
+| repeat-pass cache hit rate (QA) | n/a | 100.0% | new |
+| repeat-pass latency p50 (cache hits) | n/a | 2,212 ms | new |
+| errors / null judge verdicts | 0 / 3 | 0 / 19 | |
+
+Offline (`--mode offline`, no keys) against the WS1 offline baseline: every quality metric unchanged (precision@3 36.9%, recall@3 92.9%, routing 87.3%, tool-call 93.3%, HITL 100%). Latency p50 5 → 15 ms and p95 11 → 27 ms: the cache embeds each read-only question. Repeat-pass cache hit 10% offline, because the heuristic router sends most advisory questions down paths whose answers are not cacheable without an LLM.
+
+Files: `evals/results/20261214T165546Z-offline.json`, `evals/results/20261214T172112Z-live.json`.
+
+Notes:
+
+- No quality regression. The judge gains are within run-to-run noise for a 55-case set; treat them as "held", not "improved".
+- The p95 drop comes from the complexity router sending simple questions to the fast tier, and from fewer deep failover chains. Gemini primary still returned 429 on part of the run.
+- The repeat pass asks every QA question a second time with no state change in between. Every repeat was served from the semantic cache (100%), with zero new LLM calls; the remaining 2.2 s p50 is question embedding plus the router call that runs before the cache lookup (the cache sits after the router so an action request can never get a cached answer).
+- Cost uses the per-model estimates in `backend/pricing.json` (marked as estimates), so treat dollar figures as order-of-magnitude.
+- 19 null verdicts (13 context precision, 4 faithfulness, 2 answer relevance): the judge ran out of Groq's 100 requests/day partway through and NIM timed out on some calls. Null verdicts are excluded from the means, not counted as zero.

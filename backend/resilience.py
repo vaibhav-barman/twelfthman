@@ -6,6 +6,7 @@ import random
 import re
 import threading
 import time
+from enum import Enum
 from typing import Any, Callable, TypeVar
 
 from backend.models import BreakerState
@@ -174,3 +175,42 @@ def is_retryable_error(exc: BaseException) -> bool:
         return True
     text = str(exc).lower()
     return any(t in text for t in _RETRYABLE_TEXT) or bool(re.search(r"\b5\d\d\b", text))
+
+
+class ErrorClass(str, Enum):
+    RATE_LIMITED = "rate_limited"
+    TRANSIENT = "transient"
+    PERMANENT = "permanent"
+
+
+_RATE_LIMIT_NAMES = ("resourceexhausted", "ratelimit", "toomanyrequests")
+_RATE_LIMIT_TEXT = (
+    "429",
+    "resourceexhausted",
+    "resource exhausted",
+    "resource_exhausted",
+    "rate limit",
+    "ratelimit",
+    "too many requests",
+    "quota",
+)
+
+
+def classify_error(exc: BaseException) -> ErrorClass:
+    """RATE_LIMITED (429/quota), TRANSIENT (5xx/timeout/connection) or PERMANENT."""
+    names = [c.__name__.lower() for c in type(exc).__mro__]
+    if any(n in name for name in names for n in _NON_RETRYABLE_NAMES):
+        return ErrorClass.PERMANENT
+    if isinstance(exc, ValueError):
+        return ErrorClass.PERMANENT
+    status = _http_status(exc)
+    if status is not None:
+        if status == 429:
+            return ErrorClass.RATE_LIMITED
+        return ErrorClass.TRANSIENT if status >= 500 else ErrorClass.PERMANENT
+    if any(n in name for name in names for n in _RATE_LIMIT_NAMES):
+        return ErrorClass.RATE_LIMITED
+    text = str(exc).lower()
+    if any(t in text for t in _RATE_LIMIT_TEXT):
+        return ErrorClass.RATE_LIMITED
+    return ErrorClass.TRANSIENT if is_retryable_error(exc) else ErrorClass.PERMANENT
