@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowRight, ArrowUpRight, Plus } from 'lucide-react'
 import { api } from '../api'
+import { InstallButton } from '../components/InstallButton'
 import type { Contest, ContestEntry } from '../types'
 import { ChatWidget, type ChatWidgetHandle } from './ChatWidget'
 import { FieldPlot } from './FieldPlot'
@@ -161,6 +162,7 @@ export function LandingPage() {
           <a href="#how" className="hidden text-tm-muted hover:text-tm-ink sm:block">
             How it works
           </a>
+          <InstallButton />
           <a href="/dashboard" className="flex items-center gap-1 hover:text-tm-accent">
             Open dashboard
             <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
