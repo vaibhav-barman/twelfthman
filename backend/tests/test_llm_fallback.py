@@ -228,3 +228,40 @@ def test_hung_provider_fails_over_within_timeout() -> None:
     assert result.provider_used == "gemini_secondary"
     assert [a.provider for a in result.fallbacks_tried] == ["gemini_primary"]
     assert elapsed < 4.0
+
+
+def _all_keys_settings() -> Settings:
+    return Settings(
+        GOOGLE_API_KEY="dummy-g", GROQ_API_KEY="dummy-q", NVIDIA_API_KEY="dummy-n",
+        _env_file=None,
+    )
+
+
+def test_provider_filter_excludes_gemini() -> None:
+    factory = LLMFactory(
+        settings=_all_keys_settings(), provider_names=["groq", "nvidia_nim"]
+    )
+    health = factory.get_health()
+    assert [p.provider for p in health.providers] == ["groq", "nvidia_nim"]
+    assert not any("gemini" in o for o in health.primary_order + health.fast_order)
+    assert health.active_count == 2
+
+
+def test_provider_filter_keeps_given_order() -> None:
+    factory = LLMFactory(
+        settings=_all_keys_settings(), provider_names=["nvidia_nim", "groq"]
+    )
+    health = factory.get_health()
+    assert [p.provider for p in health.providers] == ["nvidia_nim", "groq"]
+    assert [o.split(" ")[0] for o in health.primary_order] == ["nvidia_nim", "groq"]
+
+
+def test_model_override_applies_to_filtered_providers() -> None:
+    factory = LLMFactory(
+        settings=_all_keys_settings(),
+        provider_names=["groq", "nvidia_nim"],
+        model_override="judge-model-x",
+    )
+    health = factory.get_health()
+    assert all(p.model == "judge-model-x" for p in health.providers)
+    assert all(p.fast_model == "judge-model-x" for p in health.providers)

@@ -56,6 +56,12 @@ class Settings(BaseSettings):
     llm_timeout_seconds: float = Field(default=15.0, alias="LLM_TIMEOUT_SECONDS")
     llm_max_retries: int = Field(default=1, alias="LLM_MAX_RETRIES")
 
+    # Eval judge (never Gemini: Gemini generates the answers being judged)
+    eval_judge_providers: str = Field(
+        default="groq,nvidia_nim", alias="EVAL_JUDGE_PROVIDERS"
+    )
+    eval_judge_model: str | None = Field(default=None, alias="EVAL_JUDGE_MODEL")
+
     # Local embeddings & CORS
     embedding_model: str = Field(
         default="BAAI/bge-small-en-v1.5", alias="EMBEDDING_MODEL"
@@ -79,6 +85,10 @@ class Settings(BaseSettings):
     def resolved_nvidia_api_key(self) -> str | None:
         key = self.nvidia_api_key
         return key.strip() if key and key.strip() else None
+
+    @property
+    def eval_judge_provider_list(self) -> list[str]:
+        return [p.strip() for p in self.eval_judge_providers.split(",") if p.strip()]
 
     @property
     def cors_origin_list(self) -> list[str]:
