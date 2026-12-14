@@ -1,0 +1,2212 @@
+{
+  "meta": {
+    "timestamp": "20261214T161753Z",
+    "git_sha": "1af462b",
+    "mode": "live",
+    "subset": "all",
+    "limit": null,
+    "judge_prompt_version": "v1",
+    "providers": {
+      "sut": [
+        "gemini_primary (gemini-4-hydrogen)",
+        "gemini_secondary (gemini-3.5-flash-lite)",
+        "groq (openai/gpt-oss-120b)",
+        "nvidia_nim (nvidia/nemotron-3.5-super-vl-120b-a12b)"
+      ],
+      "judge": [
+        "groq (openai/gpt-oss-120b)",
+        "nvidia_nim (nvidia/nemotron-3.5-super-vl-120b-a12b)"
+      ]
+    }
+  },
+  "cases": [
+    {
+      "case_id": "qa_rag_01",
+      "suite": "qa",
+      "latency_ms": 38733.0925000133,
+      "routed_mode": "READ_ONLY_QA",
+      "routed_subtype": "POLICY_RAG",
+      "routing_correct": true,
+      "node": "read_only_policy_rag",
+      "tool_call_correct": null,
+      "retrieved_chunk_ids": [
+        "contest_rules__1_lineup_lock_and_pre_toss_swap_deadli",
+        "contest_rules__3_salary_cap_and_squad_construction_co",
+        "contest_rules__2_head_to_head_vs_mega_contests"
+      ],
+      "precision_at_3": 0.3333333333333333,
+      "recall_at_3": 1.0,
+      "state_unchanged": true,
+      "proposal_pending_ok": true,
+      "hitl_ok": true,
+      "answer": "Rosters lock strictly at the **official match start time (first ball bowled)**, which is normally **30 minutes after the official match toss** [Source: Lineup Lock and Pre-Toss Swap Deadlines]. \n\nOnce the match countdown reaches `00:00:00` (match lock), all rosters freeze permanently for the duration of the contest and no further substitutions are permitted [Source: Lineup Lock and Pre-Toss Swap Deadlines].",
+      "must_include_hit": 1.0,
+      "verdicts": [
+        {
+          "metric": "faithfulness",
+          "score": 1.0,
+          "reasoning": "The answer contains two factual statements, both directly quoted from Chunk 1 of the context. No unsupported or extra claims are present.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        },
+        {
+          "metric": "answer_relevance",
+          "score": 1.0,
+          "reasoning": "The answer directly states the exact moment rosters lock (at the official match start time/first ball bowled, when the countdown reaches 00:00:00), which fully addresses the question without irrelevant material.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        },
+        {
+          "metric": "context_precision_llm",
+          "score": 0.33,
+          "reasoning": "Only Chunk 1 discusses the exact time rosters lock (at the official match start, first ball bowled). Chunks 2 and 3 cover roster composition rules and contest formats, which do not address the lock timing. Thus 1 of 3 chunks is relevant, about 33%.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        },
+        {
+          "metric": "context_recall_llm",
+          "score": 1.0,
+          "reasoning": "The context (Chunk 1) explicitly states that rosters lock at the official match start time (first ball bowled), normally 30 minutes after the toss, and that after this point rosters freeze for the contest. This covers all facts in the reference answer.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        }
+      ],
+      "error": null
+    },
+    {
+      "case_id": "qa_rag_02",
+      "suite": "qa",
+      "latency_ms": 40432.73858301109,
+      "routed_mode": "READ_ONLY_QA",
+      "routed_subtype": "POLICY_RAG",
+      "routing_correct": true,
+      "node": "read_only_policy_rag",
+      "tool_call_correct": null,
+      "retrieved_chunk_ids": [
+        "contest_rules__2_head_to_head_vs_mega_contests",
+        "kyc_and_withdrawals__2_withdrawal_minimums_fees_and_payout_",
+        "us_state_compliance__2_eligible_us_states_paid_contests_and"
+      ],
+      "precision_at_3": 0.3333333333333333,
+      "recall_at_3": 1.0,
+      "state_unchanged": true,
+      "proposal_pending_ok": true,
+      "hitl_ok": true,
+      "answer": "If you win the $10 Head-to-Head contest, you actually get an **$18.00 payout** (which is 100% of the net prize pool on a $10 entry after a 10% platform contest fee) [Source: Head-to-Head vs Mega Contests].",
+      "must_include_hit": 1.0,
+      "verdicts": [
+        {
+          "metric": "faithfulness",
+          "score": 1.0,
+          "reasoning": "The answer states that winning a $10 Head-to-Head contest yields an $18.00 payout, which is 100% of the net prize pool after a 10% fee. This is directly quoted in Chunk 1 of the context. No other factual claims are made, and all are supported.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        },
+        {
+          "metric": "answer_relevance",
+          "score": 1.0,
+          "reasoning": "The answer directly states the amount received ($18) for winning a $10 head‑to‑head contest and provides a brief explanation of the payout calculation, with no evasion or irrelevant material.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        },
+        {
+          "metric": "context_precision_llm",
+          "score": 0.33,
+          "reasoning": "Only Chunk 1 discusses the payout for a $10 head‑to‑head contest (the $18 net prize pool after the 10% fee). Chunks 2 and 3 cover withdrawals and state eligibility, which do not answer the question about how much money is received from winning the contest. Thus 1 of 3 chunks is relevant, about one‑third.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        },
+        {
+          "metric": "context_recall_llm",
+          "score": 1.0,
+          "reasoning": "The context (Chunk 1) explicitly states that the higher score wins 100% of the net prize pool, which is $18.00 on a $10 entry after a 10% platform fee, matching the reference answer fully.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        }
+      ],
+      "error": null
+    },
+    {
+      "case_id": "qa_rag_03",
+      "suite": "qa",
+      "latency_ms": 25487.808665959165,
+      "routed_mode": "READ_ONLY_QA",
+      "routed_subtype": "POLICY_RAG",
+      "routing_correct": true,
+      "node": "read_only_policy_rag",
+      "tool_call_correct": null,
+      "retrieved_chunk_ids": [
+        "contest_rules__2_head_to_head_vs_mega_contests",
+        "contest_rules__3_salary_cap_and_squad_construction_co",
+        "us_state_compliance__3_restricted_us_states_paid_contests_d"
+      ],
+      "precision_at_3": 0.3333333333333333,
+      "recall_at_3": 1.0,
+      "state_unchanged": true,
+      "proposal_pending_ok": true,
+      "hitl_ok": true,
+      "answer": "You can enter up to **6 lineups** per user in a **Mega Guaranteed Prize Pool (GPP)** contest `[Source: Head-to-Head vs Mega Contests]`.\n\n### Match-Day Quick Notes\n* **Mega GPP vs. Your Active Contest:** Your current contest (*Mega Head-to-Head ($10 Entry)*) is a Head-to-Head (H2H) format rather than a Mega GPP `[Source: Head-to-Head vs Mega Contests]`. Head-to-Head contests allow **1 lineup** per matchup, and a user may enter up to **3 separate** Head-to-Head matchups `[Source: Head-to-Head vs Mega Contests]`.\n* **Lineup Rules:** Every entered lineup must consist of **11 players** within a **100.0-credit** salary cap (max **7 players** from a single team, plus role minimums/maximums) `[Source: Salary Cap and Squad Construction Constraints]`.\n* **Location Check (Texas (TX)):** Texas (TX) is not listed among the restricted US states where paid contests are disabled (**Washington (WA)**, **Idaho (ID)**, **Montana (MT)**, and **Nevada (NV)**) `[Source: Restricted US States (Paid Contests Disabled)]`. *(Note: The retrieved policy does not specify Mega GPP entry fees or explicitly enumerate permitted states.)*",
+      "must_include_hit": 1.0,
+      "verdicts": [
+        {
+          "metric": "faithfulness",
+          "score": 1.0,
+          "reasoning": "All factual claims in the answer are directly supported by the context: up to 6 lineups per user in Mega GPPs (Chunk 1); Mega Head-to-Head ($10 Entry) is an H2H format, not Mega GPP (Chunk 1); H2H allows 1 lineup per matchup and up to 3 separate H2H matchups (Chunk 1); lineup rules of 11 players, 100.0-credit cap, max 7 from one team, and role limits (Chunk 2); Texas is not among the listed restricted states WA, ID, MT, NV (Chunk 3); and the note that the policy does not specify Mega GPP entry fees or explicitly enumerate permitted states is accurate to the retrieved chunks. No outside knowledge is used.",
+          "prompt_version": "v1",
+          "judge_provider": "nvidia_nim",
+          "judge_model": "nvidia/nemotron-3.5-super-vl-120b-a12b"
+        },
+        {
+          "metric": "answer_relevance",
+          "score": 0.75,
+          "reasoning": "The answer provides the correct number of lineups (6) for a Mega GPP, directly addressing the question. However, it includes additional unrelated details about head-to-head contests, lineup rules, and location checks, which are irrelevant to the specific query and constitute padding.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        },
+        {
+          "metric": "context_precision_llm",
+          "score": 0.33,
+          "reasoning": "Only Chunk 1 directly answers the question by stating that up to 6 lineups are allowed in Mega GPPs. Chunks 2 and 3 discuss roster rules and state restrictions, which are unrelated. Thus 1 of 3 chunks is relevant, about one‑third.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        },
+        {
+          "metric": "context_recall_llm",
+          "score": 1.0,
+          "reasoning": "Chunk 1 explicitly states that Mega GPPs allow up to 6 lineups per user, Head-to-Head contests allow 1 lineup per matchup, and a user may enter up to 3 separate Head-to-Head matchups. These match the reference answer exactly, so all required information is present.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        }
+      ],
+      "error": null
+    },
+    {
+      "case_id": "qa_rag_04",
+      "suite": "qa",
+      "latency_ms": 26425.543124962132,
+      "routed_mode": "READ_ONLY_QA",
+      "routed_subtype": "POLICY_RAG",
+      "routing_correct": true,
+      "node": "read_only_policy_rag",
+      "tool_call_correct": null,
+      "retrieved_chunk_ids": [
+        "contest_rules__2_head_to_head_vs_mega_contests",
+        "us_state_compliance__1_uigea_skill_game_legal_framework",
+        "contest_rules__4_match_abandonment_and_rain_delays"
+      ],
+      "precision_at_3": 0.3333333333333333,
+      "recall_at_3": 1.0,
+      "state_unchanged": true,
+      "proposal_pending_ok": true,
+      "hitl_ok": true,
+      "answer": "If two participants finish with an exact fantasy point tie in either **Head-to-Head** or **Mega** contests, the prize pool for the tied positions is split equally down to the nearest cent (**$0.01**) `[Source: Head-to-Head vs Mega Contests]`.\n\nFor your active **Mega Head-to-Head ($10 Entry)** contest:\n* The standard net prize pool is **$18.00** (on a **$10** entry after a **10%** platform contest fee) `[Source: Head-to-Head vs Mega Contests]`.\n* In the event of an exact tie in fantasy points, that net prize pool for the tied positions is divided equally down to the nearest **$0.01** `[Source: Head-to-Head vs Mega Contests]`.\n\n*(Note: The retrieved policy does not specify any secondary tie-breaker criteria or how fractional cents beyond $0.01 are rounded or handled.)*",
+      "must_include_hit": 1.0,
+      "verdicts": [
+        {
+          "metric": "faithfulness",
+          "score": 1.0,
+          "reasoning": "All factual statements in the answer—about tie-breaking splitting the prize pool to the nearest cent, the $18 net prize pool for a $10 entry after fees, and the lack of additional tie-breaker details—are directly found in the provided context. No claim is unsupported or contradictory.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        },
+        {
+          "metric": "answer_relevance",
+          "score": 1.0,
+          "reasoning": "The answer directly explains that when two participants tie on points, the prize pool for those positions is split equally to the nearest cent, which fully addresses the question. It adds relevant context but stays on topic.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        },
+        {
+          "metric": "context_precision_llm",
+          "score": 0.33,
+          "reasoning": "Only Chunk 1 discusses what happens to prize money when there is an exact fantasy point tie, stating the prize pool is split equally. Chunks 2 and 3 are unrelated to tie outcomes. Thus 1 of 3 chunks are relevant, about 33%.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        },
+        {
+          "metric": "context_recall_llm",
+          "score": 1.0,
+          "reasoning": "The context (Chunk 1) explicitly states that for an exact fantasy point tie in Head-to-Head or Mega contests, the prize pool for the tied positions is split equally down to the nearest cent ($0.01), which matches the reference answer exactly. No missing information.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        }
+      ],
+      "error": null
+    },
+    {
+      "case_id": "qa_rag_05",
+      "suite": "qa",
+      "latency_ms": 29508.948041009717,
+      "routed_mode": "READ_ONLY_QA",
+      "routed_subtype": "POLICY_RAG",
+      "routing_correct": true,
+      "node": "read_only_policy_rag",
+      "tool_call_correct": null,
+      "retrieved_chunk_ids": [
+        "contest_rules__3_salary_cap_and_squad_construction_co",
+        "contest_rules__1_lineup_lock_and_pre_toss_swap_deadli",
+        "fantasy_scoring__5_captain_vice_captain_and_playing_xi_"
+      ],
+      "precision_at_3": 0.3333333333333333,
+      "recall_at_3": 1.0,
+      "state_unchanged": true,
+      "proposal_pending_ok": true,
+      "hitl_ok": true,
+      "answer": "* **Salary Cap:** Your roster has a **100.0-credit** salary cap—the combined credit value of all selected players cannot exceed **100.0 credits**, and any unused credits carry no bonus points `[Source: Salary Cap and Squad Construction Constraints]`.\n* **Squad Size:** You must pick **exactly 11 players** from the match pool `[Source: Salary Cap and Squad Construction Constraints]`.\n\n### Additional Roster Selection Rules\n* **Team Limit:** Maximum of **7 players** from any single real-world cricket team, and at least **4 players** from the opposing team `[Source: Salary Cap and Squad Construction Constraints]`.\n* **Role Balance:** Your 11-player lineup must include `[Source: Salary Cap and Squad Construction Constraints]`:\n  * **Wicketkeepers (`WK`):** 1 to 4\n  * **Batters (`BAT`):** 3 to 6\n  * **All-Rounders (`AR`):** 1 to 4\n  * **Bowlers (`BOWL`):** 3 to 6\n\n*(Note: Demo co-pilot only; not legal advice.)*",
+      "must_include_hit": 1.0,
+      "verdicts": [
+        {
+          "metric": "faithfulness",
+          "score": 1.0,
+          "reasoning": "All factual statements in the answer (salary cap amount, squad size, team limit, and role composition) are directly stated in the provided context. No claim is unsupported or contradictory.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        },
+        {
+          "metric": "answer_relevance",
+          "score": 0.75,
+          "reasoning": "The answer directly provides the salary cap (100.0 credits) and the required number of players (exactly 11), fully addressing the question. It adds extra roster rules, which are irrelevant to the specific query, so the response is not perfectly concise.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        },
+        {
+          "metric": "context_precision_llm",
+          "score": 0.33,
+          "reasoning": "Only Chunk 1 contains the salary cap (100 credits) and the required squad size (11 players). Chunks 2 and 3 discuss lock times and scoring multipliers, which do not address the salary cap or player count. Thus 1 of 3 chunks is relevant, about 33%.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        },
+        {
+          "metric": "context_recall_llm",
+          "score": 1.0,
+          "reasoning": "The context (Chunk 1) explicitly states both that the squad must consist of exactly 11 players and that the salary cap is 100.0 credits, with unused credits carrying no bonus points. These match all elements of the reference answer, so the required information is fully present.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        }
+      ],
+      "error": null
+    },
+    {
+      "case_id": "qa_rag_06",
+      "suite": "qa",
+      "latency_ms": 50220.067833026405,
+      "routed_mode": "READ_ONLY_QA",
+      "routed_subtype": "POLICY_RAG",
+      "routing_correct": true,
+      "node": "read_only_policy_rag",
+      "tool_call_correct": null,
+      "retrieved_chunk_ids": [
+        "contest_rules__3_salary_cap_and_squad_construction_co",
+        "contest_rules__1_lineup_lock_and_pre_toss_swap_deadli",
+        "fantasy_scoring__5_captain_vice_captain_and_playing_xi_"
+      ],
+      "precision_at_3": 0.3333333333333333,
+      "recall_at_3": 1.0,
+      "state_unchanged": true,
+      "proposal_pending_ok": true,
+      "hitl_ok": true,
+      "answer": "No, you cannot pick 8 players from India in an IND vs AUS game. \n\nAccording to the policy:\n- A roster may include at most **7 players** from any single real-world cricket team (for example, at most 7 from India or 7 from Australia in an IND vs AUS fixture), and at least 4 players from the opposing team [Source: Salary Cap and Squad Construction Constraints].",
+      "must_include_hit": 1.0,
+      "verdicts": [
+        {
+          "metric": "faithfulness",
+          "score": 0.75,
+          "reasoning": "The answer correctly states that you cannot pick 8 players from India because the context limits to 7 per team. That claim is fully supported. However, the answer also includes a description of \"Scoring anchors\" (e.g., 1.0, 0.75, etc.) which is not mentioned in the provided context, making that part unsupported. Since not every factual claim is supported, the answer is not perfect but most of it is correct.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        },
+        {
+          "metric": "answer_relevance",
+          "score": 1.0,
+          "reasoning": "The answer directly addresses the question by stating that you cannot pick 8 Indian players and explains the relevant roster limit, with no irrelevant content.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        },
+        {
+          "metric": "context_precision_llm",
+          "score": 0.33,
+          "reasoning": "Only Chunk 1 addresses the rule about the maximum number of players from a single team (max 7), which directly answers the question about picking 8 players. Chunks 2 and 3 discuss lineup lock timing and scoring multipliers, which are unrelated. Thus 1 of 3 chunks is relevant, about 33%.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        },
+        {
+          "metric": "context_recall_llm",
+          "score": 1.0,
+          "reasoning": "The context explicitly states the rule that a roster may include at most 7 players from any single real-world team and at least 4 from the opposing team, directly supporting the reference answer's statement. All needed information is present.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        }
+      ],
+      "error": null
+    },
+    {
+      "case_id": "qa_rag_07",
+      "suite": "qa",
+      "latency_ms": 26570.518041029572,
+      "routed_mode": "READ_ONLY_QA",
+      "routed_subtype": "POLICY_RAG",
+      "routing_correct": true,
+      "node": "read_only_policy_rag",
+      "tool_call_correct": null,
+      "retrieved_chunk_ids": [
+        "contest_rules__3_salary_cap_and_squad_construction_co",
+        "fantasy_scoring__1_batting_points_and_milestones",
+        "fantasy_scoring__3_fielding_points"
+      ],
+      "precision_at_3": 0.3333333333333333,
+      "recall_at_3": 1.0,
+      "state_unchanged": true,
+      "proposal_pending_ok": true,
+      "hitl_ok": true,
+      "answer": "You are allowed **1 to 4** wicketkeepers in your XI [Source: Salary\n Cap and Squad Construction Constraints].",
+      "must_include_hit": 1.0,
+      "verdicts": [
+        {
+          "metric": "faithfulness",
+          "score": 1.0,
+          "reasoning": "The answer states that 1 to 4 wicketkeepers are allowed, which directly matches the Role Composition Balance rule in the context (WK: 1 to 4). No other factual claims are made, and the claim is fully supported.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        },
+        {
+          "metric": "answer_relevance",
+          "score": 1.0,
+          "reasoning": "The answer directly states the allowed number of wicketkeepers (1 to 4) and cites a source, with no irrelevant material. It fully addresses the question.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        },
+        {
+          "metric": "context_precision_llm",
+          "score": 0.33,
+          "reasoning": "Only Chunk 1 contains the rule about the allowed number of wicketkeepers (1 to 4). Chunks 2 and 3 discuss scoring and fielding points, which do not address the question. Thus 1 of 3 chunks is relevant, about 33%.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        },
+        {
+          "metric": "context_recall_llm",
+          "score": 1.0,
+          "reasoning": "Chunk 1 explicitly states under Role Composition Balance that every 11-player roster must include Wicketkeepers (WK): 1 to 4, which directly matches the reference answer.",
+          "prompt_version": "v1",
+          "judge_provider": "nvidia_nim",
+          "judge_model": "nvidia/nemotron-3.5-super-vl-120b-a12b"
+        }
+      ],
+      "error": null
+    },
+    {
+      "case_id": "qa_rag_08",
+      "suite": "qa",
+      "latency_ms": 42068.33145802375,
+      "routed_mode": "READ_ONLY_QA",
+      "routed_subtype": "POLICY_RAG",
+      "routing_correct": true,
+      "node": "read_only_policy_rag",
+      "tool_call_correct": null,
+      "retrieved_chunk_ids": [
+        "contest_rules__4_match_abandonment_and_rain_delays",
+        "contest_rules__1_lineup_lock_and_pre_toss_swap_deadli",
+        "contest_rules__3_salary_cap_and_squad_construction_co"
+      ],
+      "precision_at_3": 0.3333333333333333,
+      "recall_at_3": 1.0,
+      "state_unchanged": true,
+      "proposal_pending_ok": true,
+      "hitl_ok": true,
+      "answer": "Yes. If a T20 fixture is abandoned without a single ball bowled, 100% of contest entry fees are refunded automatically to your TWELFTHMAN wallet within 2 hours [Source: Match Abandonment and Rain Delays].",
+      "must_include_hit": 1.0,
+      "verdicts": [
+        {
+          "metric": "faithfulness",
+          "score": 1.0,
+          "reasoning": "The answer states that if a T20 fixture is abandoned without a ball bowled, 100% of entry fees are refunded to the TWELFTHMAN wallet within 2 hours. This is directly quoted from Chunk 1 of the context, which contains the identical policy. No other factual claims are made. Therefore all claims are fully supported.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        },
+        {
+          "metric": "answer_relevance",
+          "score": 1.0,
+          "reasoning": "The answer directly answers the question about entry fee refund for a washed-out match, providing a clear yes and the refund policy, with no irrelevant information.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        },
+        {
+          "metric": "context_precision_llm",
+          "score": 0.33,
+          "reasoning": "Only Chunk 1 directly addresses refunds for a match abandoned without a ball bowled. Chunks 2 and 3 discuss roster lock and salary cap rules, which are unrelated to the refund question. Thus 1 of 3 chunks are relevant, about 33%.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        },
+        {
+          "metric": "context_recall_llm",
+          "score": 1.0,
+          "reasoning": "The context (Chunk 1) explicitly states that if a T20 fixture is abandoned without a ball bowled, 100% of entry fees are refunded automatically to the TWELFTHMAN wallet within 2 hours, which matches the reference answer fully.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        }
+      ],
+      "error": null
+    },
+    {
+      "case_id": "qa_rag_09",
+      "suite": "qa",
+      "latency_ms": 19514.935499988496,
+      "routed_mode": "READ_ONLY_QA",
+      "routed_subtype": "POLICY_RAG",
+      "routing_correct": true,
+      "node": "read_only_policy_rag",
+      "tool_call_correct": null,
+      "retrieved_chunk_ids": [
+        "contest_rules__4_match_abandonment_and_rain_delays",
+        "contest_rules__1_lineup_lock_and_pre_toss_swap_deadli",
+        "fantasy_scoring__4_economy_rate_and_strike_rate_bonuses"
+      ],
+      "precision_at_3": 0.3333333333333333,
+      "recall_at_3": 1.0,
+      "state_unchanged": true,
+      "proposal_pending_ok": true,
+      "hitl_ok": true,
+      "answer": "For a rain-affected match to count as official, at least **5 overs per side** must be completed under the Duckworth-Lewis-Stern (DLS) method, at which point all fantasy points and payouts settle normally `[Source: Match Abandonment and Rain Delays]`.\n\n### Key Related Rules\n* **No Balls Bowled:** If a T20 fixture is abandoned without a single ball bowled, **100%** of contest entry fees are automatically refunded to users' TWELFTHMAN wallets within **2 hours** `[Source: Match Abandonment and Rain Delays]`.\n* **Not Specified in Policy:** The retrieved policy does not specify minimum over requirements for non-T20 formats, nor does it specify how contests are settled or refunded if play starts (at least one ball bowled) but is abandoned before 5 overs per side are completed.",
+      "must_include_hit": 1.0,
+      "verdicts": [
+        {
+          "metric": "faithfulness",
+          "score": 1.0,
+          "reasoning": "All factual statements in the answer are directly backed by the provided context: the 5‑over requirement and normal payout settlement, the 100% refund when no ball is bowled, and the absence of any policy details for non‑T20 formats or partial‑play abandonments are all consistent with what the context includes (or does not include). No claim contradicts or extends beyond the context.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        },
+        {
+          "metric": "answer_relevance",
+          "score": 0.75,
+          "reasoning": "The answer provides the required number of overs (5 per side) which directly answers the question. It adds extra, unrelated details about refunds, which is irrelevant but does not prevent the core answer from being complete. The presence of irrelevant content slightly lowers the rating.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        },
+        {
+          "metric": "context_precision_llm",
+          "score": 0.33,
+          "reasoning": "Only Chunk 1 mentions the required overs (5 overs per side) for a rain‑affected match to count. Chunks 2 and 3 discuss lineup lock and scoring bonuses, which are unrelated to the question. Thus 1 of the 3 chunks is relevant, i.e., about one‑third.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        },
+        {
+          "metric": "context_recall_llm",
+          "score": 1.0,
+          "reasoning": "Chunk 1 directly states the condition of at least 5 overs per side under DLS for the match to count as official and for fantasy points/payouts to settle normally, which matches the reference answer exactly. No missing facts.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        }
+      ],
+      "error": null
+    },
+    {
+      "case_id": "qa_rag_10",
+      "suite": "qa",
+      "latency_ms": 61834.763500024565,
+      "routed_mode": "READ_ONLY_QA",
+      "routed_subtype": "POLICY_RAG",
+      "routing_correct": true,
+      "node": "read_only_policy_rag",
+      "tool_call_correct": null,
+      "retrieved_chunk_ids": [
+        "fantasy_scoring__1_batting_points_and_milestones",
+        "fantasy_scoring__5_captain_vice_captain_and_playing_xi_",
+        "fantasy_scoring__3_fielding_points"
+      ],
+      "precision_at_3": 0.3333333333333333,
+      "recall_at_3": 1.0,
+      "state_unchanged": true,
+      "proposal_pending_ok": true,
+      "hitl_ok": true,
+      "answer": "A six gives your batter a total of **+8 points** (which consists of **+6 points** for the runs scored plus **+2 bonus points** for the six) [Source: Batting Points and Milestones].",
+      "must_include_hit": 1.0,
+      "verdicts": [
+        {
+          "metric": "faithfulness",
+          "score": 1.0,
+          "reasoning": "The answer states that a six yields +8 points, broken down as +6 for runs and +2 bonus. The context explicitly gives +1 per run (so 6 runs = +6) and a six bonus of +2, which together total +8. All claims are directly supported.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        },
+        {
+          "metric": "answer_relevance",
+          "score": 1.0,
+          "reasoning": "The answer directly states the number of points a six gives the batter (8 points) and even explains the breakdown, fully addressing the question without irrelevant material.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        },
+        {
+          "metric": "context_precision_llm",
+          "score": 0.33,
+          "reasoning": "Only Chunk 1 is directly relevant: it states a six earns 6 run points plus a +2 six bonus (8 points total). Chunks 2 and 3 cover captain/vice-captain multipliers and fielding points, which do not determine the base points for a six. Thus 1 of 3 chunks is relevant, about 0.33.",
+          "prompt_version": "v1",
+          "judge_provider": "nvidia_nim",
+          "judge_model": "nvidia/nemotron-3.5-super-vl-120b-a12b"
+        },
+        {
+          "metric": "context_recall_llm",
+          "score": 1.0,
+          "reasoning": "The reference answer states that a six gives a +2 bonus points plus the 6 run points (1 point per run). Chunk 1 of the context explicitly says \"Six Bonus: +2 bonus points (in addition to the 6 run points)\" and also defines \"Run Scored: +1 point per run,\" which together provide the complete information needed for the reference answer. Therefore the context fully covers the reference answer.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        }
+      ],
+      "error": null
+    },
+    {
+      "case_id": "qa_rag_11",
+      "suite": "qa",
+      "latency_ms": 18915.459666983224,
+      "routed_mode": "READ_ONLY_QA",
+      "routed_subtype": "POLICY_RAG",
+      "routing_correct": true,
+      "node": "read_only_policy_rag",
+      "tool_call_correct": null,
+      "retrieved_chunk_ids": [
+        "fantasy_scoring__1_batting_points_and_milestones",
+        "fantasy_scoring__5_captain_vice_captain_and_playing_xi_",
+        "fantasy_scoring__2_bowling_points_and_maiden_over_bonus"
+      ],
+      "precision_at_3": 0.3333333333333333,
+      "recall_at_3": 1.0,
+      "state_unchanged": true,
+      "proposal_pending_ok": true,
+      "hitl_ok": true,
+      "answer": "**No.** Pure bowlers are exempt from the “dismissal for a duck” penalty. The –2‑point duck deduction applies only to batters, wicket‑keepers and all‑rounders, not to bowl‑only players.  \n\n[Source: Batting Points and Milestones]",
+      "must_include_hit": 1.0,
+      "verdicts": [
+        {
+          "metric": "faithfulness",
+          "score": 1.0,
+          "reasoning": "The answer states that pure bowlers are exempt from the duck penalty and that the -2 point deduction applies only to batters, wicket‑keepers and all‑rounders. This is directly supported by Chunk 1, which specifies the duck penalty applies to BAT, WK, and AR only, and pure BOWL players are exempt. No unsupported claims are made.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        },
+        {
+          "metric": "answer_relevance",
+          "score": 1.0,
+          "reasoning": "The answer directly addresses the question by stating that bowlers do not lose points for a duck and explains the rule, with no irrelevant material.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        },
+        {
+          "metric": "context_precision_llm",
+          "score": 0.33,
+          "reasoning": "Only Chunk 1 discusses duck penalties and explicitly states that pure bowlers are exempt, directly answering the question. Chunks 2 and 3 are about captains and bowling points, unrelated to duck penalties. Thus 1 of 3 chunks is relevant, about 33%.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        },
+        {
+          "metric": "context_recall_llm",
+          "score": 1.0,
+          "reasoning": "The context (Chunk 1) explicitly states that the duck penalty of -2 points applies only to BAT, WK, and AR, and that pure BOWL players are exempt. This fully supports the reference answer that bowlers do not lose points for a duck.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        }
+      ],
+      "error": null
+    },
+    {
+      "case_id": "qa_rag_12",
+      "suite": "qa",
+      "latency_ms": 17071.991999982856,
+      "routed_mode": "READ_ONLY_QA",
+      "routed_subtype": "POLICY_RAG",
+      "routing_correct": true,
+      "node": "read_only_policy_rag",
+      "tool_call_correct": null,
+      "retrieved_chunk_ids": [
+        "fantasy_scoring__2_bowling_points_and_maiden_over_bonus",
+        "fantasy_scoring__4_economy_rate_and_strike_rate_bonuses",
+        "fantasy_scoring__5_captain_vice_captain_and_playing_xi_"
+      ],
+      "precision_at_3": 0.3333333333333333,
+      "recall_at_3": 1.0,
+      "state_unchanged": true,
+      "proposal_pending_ok": true,
+      "hitl_ok": true,
+      "answer": "A maiden over is worth **+12 points** for every completed maiden over [Source: Bowling Points and Maiden Over Bonus].",
+      "must_include_hit": 1.0,
+      "verdicts": [
+        {
+          "metric": "faithfulness",
+          "score": 1.0,
+          "reasoning": "The answer states that a maiden over is worth +12 points, which is directly confirmed by Chunk 1 of the context. No other factual statements are made that lack support.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        },
+        {
+          "metric": "answer_relevance",
+          "score": 1.0,
+          "reasoning": "The answer directly provides the value of a maiden over (+12 points) and does not include irrelevant information, fully addressing the question.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        },
+        {
+          "metric": "context_precision_llm",
+          "score": 0.33,
+          "reasoning": "Only Chunk 1 mentions the value of a maiden over (+12 points). Chunks 2 and 3 discuss other scoring rules unrelated to maiden overs. Thus 1 of 3 chunks is relevant, about 33%.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        },
+        {
+          "metric": "context_recall_llm",
+          "score": 1.0,
+          "reasoning": "Chunk 1 explicitly states that a completed maiden over earns +12 points and defines it as an over in which 0 runs are conceded off the bat, wides, or no-balls, matching the reference answer exactly.",
+          "prompt_version": "v1",
+          "judge_provider": "nvidia_nim",
+          "judge_model": "nvidia/nemotron-3.5-super-vl-120b-a12b"
+        }
+      ],
+      "error": null
+    },
+    {
+      "case_id": "qa_rag_13",
+      "suite": "qa",
+      "latency_ms": 18864.686459011864,
+      "routed_mode": "READ_ONLY_QA",
+      "routed_subtype": "POLICY_RAG",
+      "routing_correct": true,
+      "node": "read_only_policy_rag",
+      "tool_call_correct": null,
+      "retrieved_chunk_ids": [
+        "fantasy_scoring__2_bowling_points_and_maiden_over_bonus",
+        "contest_rules__1_lineup_lock_and_pre_toss_swap_deadli",
+        "contest_rules__4_match_abandonment_and_rain_delays"
+      ],
+      "precision_at_3": 0.3333333333333333,
+      "recall_at_3": 1.0,
+      "state_unchanged": true,
+      "proposal_pending_ok": true,
+      "hitl_ok": true,
+      "answer": "Yes, you do receive extra points for LBW or bowled dismissals. You earn **+8 extra points** per wicket dismissed LBW or Bowled [Source: Bowling Points and Maiden Over Bonus].",
+      "must_include_hit": 0.5,
+      "verdicts": [
+        {
+          "metric": "faithfulness",
+          "score": 1.0,
+          "reasoning": "The answer states that extra points are awarded for LBW or bowled dismissals and specifies the amount as +8 points per wicket. Both statements are directly confirmed by the context, which lists an \"LBW or Bowled Dismissal Bonus: +8 extra points per wicket dismissed LBW or Bowled.\" No other claims are made.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        },
+        {
+          "metric": "answer_relevance",
+          "score": 1.0,
+          "reasoning": "The answer directly addresses the question by confirming that extra points are awarded for LBW or bowled wickets and specifies the amount (+8). It contains no evasion or irrelevant information.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        },
+        {
+          "metric": "context_precision_llm",
+          "score": null,
+          "reasoning": "judge failed: all providers failed (All configured LLM providers failed structured output (_JudgeOutput): Error code: 400 - {'error': {'message': \"Tool call validation failed: tool call validation failed: attempted to call tool 'json' which was not in request.tools\", 'type': 'invalid_request_error', 'code': 'tool_use_failed', 'failed_generation': '{\"name\": \"json\", \"arguments\": {\\n  \"reasoning\": \"Only Chunk 1 discusses extra points for LBW or bowled dismissals, directly answering the question. Chunks 2 and 3 are about roster lock and match abandonment, which are unrelated.\",\\n  \"score\": 0.33\\n}}'}})",
+          "prompt_version": "v1",
+          "judge_provider": "",
+          "judge_model": ""
+        },
+        {
+          "metric": "context_recall_llm",
+          "score": 1.0,
+          "reasoning": "Chunk 1 explicitly states that each wicket is worth +25 points and that LBW or Bowled dismissals receive an additional +8 points. These two facts exactly match the reference answer, so the context fully supports it.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        }
+      ],
+      "error": null
+    },
+    {
+      "case_id": "qa_rag_14",
+      "suite": "qa",
+      "latency_ms": 27403.217917017173,
+      "routed_mode": "READ_ONLY_QA",
+      "routed_subtype": "POLICY_RAG",
+      "routing_correct": true,
+      "node": "read_only_policy_rag",
+      "tool_call_correct": null,
+      "retrieved_chunk_ids": [
+        "fantasy_scoring__3_fielding_points",
+        "fantasy_scoring__1_batting_points_and_milestones",
+        "fantasy_scoring__2_bowling_points_and_maiden_over_bonus"
+      ],
+      "precision_at_3": 0.3333333333333333,
+      "recall_at_3": 1.0,
+      "state_unchanged": true,
+      "proposal_pending_ok": true,
+      "hitl_ok": true,
+      "answer": "Based on the official fantasy scoring rules, run-out scores are awarded as follows:\n\n* **Run-Out (Direct Hit):** **+12 points** to the fielder executing a direct hit [Source: Fielding Points].\n* **Run-Out (Indirect / Assisted):** **+6 points** to the thrower and **+6 points** to the catcher/remover of the bails [Source: Fielding Points].",
+      "must_include_hit": 1.0,
+      "verdicts": [
+        {
+          "metric": "faithfulness",
+          "score": 1.0,
+          "reasoning": "The answer states that a direct hit run-out awards +12 points to the fielder, while an assisted/indirect run-out awards +6 points to the thrower and +6 points to the catcher/remover of the bails. Both claims match Chunk 1 exactly, with no unsupported or outside information.",
+          "prompt_version": "v1",
+          "judge_provider": "nvidia_nim",
+          "judge_model": "nvidia/nemotron-3.5-super-vl-120b-a12b"
+        },
+        {
+          "metric": "answer_relevance",
+          "score": 1.0,
+          "reasoning": "The answer directly compares the scoring for a direct hit run-out (+12 points) with an assisted run-out (+6 points each to thrower and catcher), fully addressing the question without irrelevant material.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        },
+        {
+          "metric": "context_precision_llm",
+          "score": 0.33,
+          "reasoning": "Only Chunk 1 discusses run‑out scoring, stating direct hit = +12 points and assisted = +6 points each to thrower and catcher. Chunks 2 and 3 cover unrelated batting and bowling rules, so they are not relevant. Thus 1 of 3 chunks are relevant, about 0.33.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        },
+        {
+          "metric": "context_recall_llm",
+          "score": 1.0,
+          "reasoning": "The context (Chunk 1) explicitly states that a direct hit run-out awards +12 points to the fielder, and an indirect/assisted run-out awards +6 points to the thrower and +6 points to the catcher/remover of the bails, matching the reference answer exactly.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        }
+      ],
+      "error": null
+    },
+    {
+      "case_id": "qa_rag_15",
+      "suite": "qa",
+      "latency_ms": 11502.430792024825,
+      "routed_mode": "READ_ONLY_QA",
+      "routed_subtype": "POLICY_RAG",
+      "routing_correct": true,
+      "node": "read_only_policy_rag",
+      "tool_call_correct": null,
+      "retrieved_chunk_ids": [
+        "fantasy_scoring__4_economy_rate_and_strike_rate_bonuses",
+        "fantasy_scoring__2_bowling_points_and_maiden_over_bonus",
+        "fantasy_scoring__1_batting_points_and_milestones"
+      ],
+      "precision_at_3": 0.3333333333333333,
+      "recall_at_3": 1.0,
+      "state_unchanged": true,
+      "proposal_pending_ok": true,
+      "hitl_ok": true,
+      "answer": "Based on the official fantasy scoring rules:\n\n* **Biggest Bonus:** An economy rate **below 5.00 runs per over** earns the biggest bonus of **+6 points** [Source: Economy Rate and Strike Rate Bonuses].\n* **Overs Required:** A bowler needs to bowl a **minimum of 2 overs** for economy rate points to apply [Source: Economy Rate and Strike Rate Bonuses].",
+      "must_include_hit": 1.0,
+      "verdicts": [
+        {
+          "metric": "faithfulness",
+          "score": 1.0,
+          "reasoning": "Both statements in the answer are directly found in the provided context: the economy rate below 5.00 runs per over gives +6 points, and economy rate points apply only if a bowler bowls at least 2 overs. No unsupported claims are present.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        },
+        {
+          "metric": "answer_relevance",
+          "score": 1.0,
+          "reasoning": "The answer directly states the economy rate that earns the biggest bonus (below 5.00 runs per over) and the required minimum overs (2 overs), covering both parts of the question without irrelevant information.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        },
+        {
+          "metric": "context_precision_llm",
+          "score": 0.33,
+          "reasoning": "Only Chunk 1 discusses economy rate bonuses and the required minimum overs (2 overs). Chunks 2 and 3 cover other scoring aspects unrelated to economy rate. Thus 1 of 3 chunks are relevant, about one‑third.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        },
+        {
+          "metric": "context_recall_llm",
+          "score": 1.0,
+          "reasoning": "Chunk 1 explicitly states that economy rate points apply only if a player bowls a minimum of 2 overs, and that an economy below 5.00 runs per over earns +6 points. Both facts in the reference answer are present in the context.",
+          "prompt_version": "v1",
+          "judge_provider": "nvidia_nim",
+          "judge_model": "nvidia/nemotron-3.5-super-vl-120b-a12b"
+        }
+      ],
+      "error": null
+    },
+    {
+      "case_id": "qa_rag_16",
+      "suite": "qa",
+      "latency_ms": 18361.32012499729,
+      "routed_mode": "READ_ONLY_QA",
+      "routed_subtype": "POLICY_RAG",
+      "routing_correct": true,
+      "node": "read_only_policy_rag",
+      "tool_call_correct": null,
+      "retrieved_chunk_ids": [
+        "fantasy_scoring__5_captain_vice_captain_and_playing_xi_",
+        "contest_rules__1_lineup_lock_and_pre_toss_swap_deadli",
+        "fantasy_scoring__2_bowling_points_and_maiden_over_bonus"
+      ],
+      "precision_at_3": 0.3333333333333333,
+      "recall_at_3": 1.0,
+      "state_unchanged": true,
+      "proposal_pending_ok": true,
+      "hitl_ok": true,
+      "answer": "Based on the official fantasy cricket scoring rules, the captain and vice-captain multiply your points as follows:\n\n* **Captain (C) Multiplier**: **2x (2.0x)** of the total fantasy points earned by the selected Captain across batting, bowling, fielding, and bonuses (negative points are also multiplied by 2x) [Source: Captain, Vice-Captain, and Playing XI Multipliers].\n* **Vice-Captain (VC) Multiplier**: **1.5x** of the total fantasy points earned by the selected Vice-Captain (negative points are also multiplied by 1.5x) [Source: Captain, Vice-Captain, and Playing XI Multipliers].",
+      "must_include_hit": 1.0,
+      "verdicts": [
+        {
+          "metric": "faithfulness",
+          "score": 1.0,
+          "reasoning": "The answer states that the captain multiplier is 2x and the vice‑captain multiplier is 1.5x, which matches the information provided in Chunk 1 of the context. No additional factual statements are made beyond these supported points, so all claims are directly supported.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        },
+        {
+          "metric": "answer_relevance",
+          "score": 1.0,
+          "reasoning": "The answer directly states the multipliers for captain (2x) and vice-captain (1.5x), exactly addressing the question without irrelevant information.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        },
+        {
+          "metric": "context_precision_llm",
+          "score": 0.33,
+          "reasoning": "Only Chunk 1 directly answers the question by stating the captain multiplier (2x) and vice‑captain multiplier (1.5x). Chunk 2 discusses roster lock and swaps, and Chunk 3 details bowling scoring; neither addresses the multiplier question. Thus 1 of the 3 chunks is relevant, about one‑third.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        },
+        {
+          "metric": "context_recall_llm",
+          "score": 1.0,
+          "reasoning": "Chunk 1 explicitly states the captain multiplier is 2x (2.0x) and the vice‑captain multiplier is 1.5x, and notes that negative points are also multiplied by the same factors. This matches the reference answer completely; no required fact is missing.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        }
+      ],
+      "error": null
+    },
+    {
+      "case_id": "qa_rag_17",
+      "suite": "qa",
+      "latency_ms": 17289.559542026836,
+      "routed_mode": "READ_ONLY_QA",
+      "routed_subtype": "POLICY_RAG",
+      "routing_correct": true,
+      "node": "read_only_policy_rag",
+      "tool_call_correct": null,
+      "retrieved_chunk_ids": [
+        "kyc_and_withdrawals__1_identity_verification_kyc_tiers",
+        "kyc_and_withdrawals__2_withdrawal_minimums_fees_and_payout_",
+        "us_state_compliance__2_eligible_us_states_paid_contests_and"
+      ],
+      "precision_at_3": 0.3333333333333333,
+      "recall_at_3": 1.0,
+      "state_unchanged": true,
+      "proposal_pending_ok": true,
+      "hitl_ok": true,
+      "answer": "Based on the retrieved policy context, here are the details regarding full KYC verification:\n\n* **Processing Time:** Tier 2 full KYC verification typically completes within **2 to 5 minutes** [Source: Identity Verification (KYC) Tiers].\n* **Required ID:** It requires a government-issued photo ID (Driver's License, State ID, or Passport), the last 4 digits of your SSN (for US users), and automated sanctions/OFAC screening [Source: Identity Verification (KYC) Tiers].",
+      "must_include_hit": 1.0,
+      "verdicts": [
+        {
+          "metric": "faithfulness",
+          "score": 1.0,
+          "reasoning": "Both factual statements in the answer—processing time of 2 to 5 minutes and the required ID details (government‑issued photo ID, last 4 digits of SSN, and sanctions screening)—are directly stated in Chunk 1 of the context. No unsupported claims are present.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        },
+        {
+          "metric": "answer_relevance",
+          "score": 1.0,
+          "reasoning": "The answer directly addresses both parts of the question: it states the processing time for full KYC (2 to 5 minutes) and lists the required ID (government-issued photo ID such as Driver's License, State ID, or Passport, plus last 4 SSN digits for US users and sanctions/OFAC screening). There is no evasion or irrelevant content.",
+          "prompt_version": "v1",
+          "judge_provider": "nvidia_nim",
+          "judge_model": "nvidia/nemotron-3.5-super-vl-120b-a12b"
+        },
+        {
+          "metric": "context_precision_llm",
+          "score": 0.33,
+          "reasoning": "Chunk 1 directly answers both parts of the question (full KYC time and required ID). Chunk 2 discusses withdrawal processing and fees, unrelated to KYC. Chunk 3 mentions that Tier 2 KYC is required for withdrawals but gives no information on duration or ID, so it does not answer the question. Only 1 of the 3 chunks is relevant, which is about one‑third of the total.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        },
+        {
+          "metric": "context_recall_llm",
+          "score": 1.0,
+          "reasoning": "The context (Chunk 1) explicitly states the required ID types (driver's license, state ID, passport) and the need for last 4 digits of SSN or SIN, and notes the verification typically completes within 2 to 5 minutes. This covers every fact in the reference answer.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        }
+      ],
+      "error": null
+    },
+    {
+      "case_id": "qa_rag_18",
+      "suite": "qa",
+      "latency_ms": 42188.15241596894,
+      "routed_mode": "READ_ONLY_QA",
+      "routed_subtype": "POLICY_RAG",
+      "routing_correct": true,
+      "node": "read_only_policy_rag",
+      "tool_call_correct": null,
+      "retrieved_chunk_ids": [
+        "kyc_and_withdrawals__2_withdrawal_minimums_fees_and_payout_",
+        "us_state_compliance__2_eligible_us_states_paid_contests_and",
+        "contest_rules__1_lineup_lock_and_pre_toss_swap_deadli"
+      ],
+      "precision_at_3": 0.3333333333333333,
+      "recall_at_3": 1.0,
+      "state_unchanged": true,
+      "proposal_pending_ok": true,
+      "hitl_ok": true,
+      "answer": "Based on the retrieved policy context, here are the answers to your questions:\n\n* **Minimum withdrawal amount:** **$10.00 USD** per transaction. Balances below $10.00 cannot be withdrawn unless closing your account via support [Source: Withdrawal Minimums, Fees, and Payout Timelines].\n* **PayPal fee:** TWELFTHMAN charges a **$0.00 platform fee** for PayPal payouts (note that your PayPal account email must match your verified TWELFTHMAN account name) [Source: Withdrawal Minimums, Fees, and Payout Timelines].\n\n*Disclaimer: This is a read-only fantasy cricket compliance & rules demo and does not constitute legal advice.*",
+      "must_include_hit": 0.5,
+      "verdicts": [
+        {
+          "metric": "faithfulness",
+          "score": 1.0,
+          "reasoning": "Both factual statements in the answer (minimum withdrawal amount of $10 and $0 platform fee for PayPal payouts) are directly stated in the provided context. No unsupported claims are present.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        },
+        {
+          "metric": "answer_relevance",
+          "score": 0.9,
+          "reasoning": "The answer directly addresses both parts of the question: it states the minimum cash-out amount ($10.00 USD) and addresses the PayPal fee question ($0.00 platform fee). It includes a brief disclaimer that is minor irrelevant padding, but there is no evasion and both main parts are covered directly.",
+          "prompt_version": "v1",
+          "judge_provider": "nvidia_nim",
+          "judge_model": "nvidia/nemotron-3.5-super-vl-120b-a12b"
+        },
+        {
+          "metric": "context_precision_llm",
+          "score": 0.33,
+          "reasoning": "Chunk 1 directly answers the question by stating the minimum withdrawal amount ($10) and that PayPal has a $0 platform fee. Chunks 2 and 3 are unrelated to withdrawal amounts or fees. Thus 1 of 3 chunks is relevant, about 33% relevance.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        },
+        {
+          "metric": "context_recall_llm",
+          "score": 1.0,
+          "reasoning": "The context (Chunk 1) explicitly states the minimum withdrawal amount is $10.00 USD per transaction and that PayPal payouts are instant to 24 hours after approval with a $0.00 platform fee. These match both statements in the reference answer, so all required information is present.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        }
+      ],
+      "error": null
+    },
+    {
+      "case_id": "qa_rag_19",
+      "suite": "qa",
+      "latency_ms": 18580.861083988566,
+      "routed_mode": "READ_ONLY_QA",
+      "routed_subtype": "POLICY_RAG",
+      "routing_correct": true,
+      "node": "read_only_policy_rag",
+      "tool_call_correct": null,
+      "retrieved_chunk_ids": [
+        "us_state_compliance__4_canadian_provinces_eligibility",
+        "us_state_compliance__3_restricted_us_states_paid_contests_d",
+        "us_state_compliance__1_uigea_skill_game_legal_framework"
+      ],
+      "precision_at_3": 0.3333333333333333,
+      "recall_at_3": 1.0,
+      "state_unchanged": true,
+      "proposal_pending_ok": true,
+      "hitl_ok": true,
+      "answer": "Based on the retrieved policy context:\n\n* **Ontario (ON):** Paid real-money contests are currently paused in Ontario pending provincial license activation (though free-to-play contests remain open) [Source: Canadian Provinces Eligibility].\n \n* **Quebec (QC):** Quebec is eligible for standard Head-to-Head and Mega contests, with promotional sweepstakes requiring a skill-testing mathematical question prior to bonus prize redemption [Source: Canadian Provinces Eligibility].",
+      "must_include_hit": 1.0,
+      "verdicts": [
+        {
+          "metric": "faithfulness",
+          "score": 1.0,
+          "reasoning": "Both statements about Ontario and Quebec are directly quoted from the provided context, with no extra or unsupported information.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        },
+        {
+          "metric": "answer_relevance",
+          "score": 1.0,
+          "reasoning": "The answer directly addresses both parts of the question, stating the status for Ontario (paid contests paused) and Quebec (eligible with conditions). It provides a complete, relevant response without irrelevant content.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        },
+        {
+          "metric": "context_precision_llm",
+          "score": 0.33,
+          "reasoning": "Only Chunk 1 directly addresses the eligibility of paid contests in Ontario and Quebec. Chunks 2 and 3 discuss US state restrictions and federal legal framework, which are unrelated to the question. Thus 1 of 3 chunks is relevant, about 33%.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        },
+        {
+          "metric": "context_recall_llm",
+          "score": 1.0,
+          "reasoning": "The context explicitly states that paid real‑money contests are paused in Ontario pending iGaming Ontario licensing while free‑to‑play remains open, and that Quebec is eligible for standard Head‑to‑Head and Mega contests. These cover both statements in the reference answer, so all required information is present.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        }
+      ],
+      "error": null
+    },
+    {
+      "case_id": "qa_rag_20",
+      "suite": "qa",
+      "latency_ms": 10118.041416979395,
+      "routed_mode": "READ_ONLY_QA",
+      "routed_subtype": "POLICY_RAG",
+      "routing_correct": true,
+      "node": "read_only_policy_rag",
+      "tool_call_correct": null,
+      "retrieved_chunk_ids": [
+        "contest_rules__1_lineup_lock_and_pre_toss_swap_deadli",
+        "us_state_compliance__2_eligible_us_states_paid_contests_and",
+        "kyc_and_withdrawals__2_withdrawal_minimums_fees_and_payout_"
+      ],
+      "precision_at_3": 0.6666666666666666,
+      "recall_at_3": 1.0,
+      "state_unchanged": true,
+      "proposal_pending_ok": true,
+      "hitl_ok": true,
+      "answer": "As TWELFTHMAN, your fantasy cricket compliance & rules co-pilot, here are the official policy details regarding your lineup and withdrawals:\n\n### 1. Lineup Tweaks and Deadlines\n* **Lock Time:** All fantasy cricket rosters lock strictly at the **official match start time (first ball bowled)**, which is normally **30 minutes after the official match toss** [Source: Lineup Lock and Pre-Toss Swap Deadlines].\n* **Pre-Toss Swaps:** Between the announcement of the official Playing XI at the toss and the first ball bowled, you may make **unlimited free player swaps, captain changes, and vice-captain edits** [Source: Lineup Lock and Pre-Toss Swap Deadlines].\n* **Freeze:** Once the match countdown reaches `00:00:00` (match lock), all rosters freeze permanently and no further substitutions are permitted [Source: Lineup Lock and Pre-Toss Swap Deadlines].\n\n### 2. Withdrawals in Texas (TX)\n* **Eligibility:** **Texas (TX)** is fully eligible for paid-entry fantasy cricket contests and cash withdrawals for verified residents aged **18 or older** with **Tier 2 KYC** [Source: Eligible US States (Paid Contests and Withdrawals Permitted), Withdrawal Minimums, Fees, and Payout Timelines]. Since your user context shows KYC is Verified, you meet this requirement.\n* **Withdrawal Limits & Methods:** \n  * Minimum withdrawal amount is **$10.00 USD** per transaction [Source: Withdrawal Minimums, Fees, and Payout Timelines].\n  * Maximum daily withdrawal is **$5,000.00** per 24-hour window [Source: Withdrawal Minimums, Fees, and Payout Timelines].\n  * Available payout methods include ACH Direct Bank Transfer (1 to 3 business days), PayPal Payout (Instant to 24 hours), and Debit Card Push-to-Card (24 to 48 hours), all with a **$0.00 platform fee** [Source: Withdrawal Minimums, Fees, and Payout Timelines].\n\n*(Note: This is a demo compliance summary and does not constitute formal legal advice.)*",
+      "must_include_hit": 1.0,
+      "verdicts": [
+        {
+          "metric": "faithfulness",
+          "score": 0.75,
+          "reasoning": "All lineup deadline claims match Chunk 1 exactly. Texas eligibility, age 18+, Tier 2 KYC requirement, $10 minimum, $5,000 daily maximum, and the listed payout methods/fees/timelines are all supported by Chunks 2 and 3. The only unsupported detail is the assertion that \"your user context shows KYC is Verified,\" because the provided context contains no information about this specific user's KYC status. Nearly all claims are supported; one minor detail is not.",
+          "prompt_version": "v1",
+          "judge_provider": "nvidia_nim",
+          "judge_model": "nvidia/nemotron-3.5-super-vl-120b-a12b"
+        },
+        {
+          "metric": "answer_relevance",
+          "score": 1.0,
+          "reasoning": "The answer directly covers both questions: it explains that lineup changes are allowed up until the match lock (first ball) and then stops, and it confirms that a Texas resident can withdraw winnings, detailing eligibility and withdrawal specifics. The extra details are still relevant, not off-topic.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        },
+        {
+          "metric": "context_precision_llm",
+          "score": 1.0,
+          "reasoning": "All three chunks provide information directly answering the two parts of the question: Chunk 1 explains lineup changes up to match start, Chunk 2 confirms Texas residents can withdraw winnings, and Chunk 3 details withdrawal conditions for eligible users like those in Texas.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        },
+        {
+          "metric": "context_recall_llm",
+          "score": 1.0,
+          "reasoning": "The context confirms unlimited free swaps until the first ball bowled/match lock (Chunk 1), and confirms Texas is fully eligible for paid contests and withdrawals with Tier 2 KYC required for withdrawals (Chunk 2). Every fact in the reference answer is present.",
+          "prompt_version": "v1",
+          "judge_provider": "nvidia_nim",
+          "judge_model": "nvidia/nemotron-3.5-super-vl-120b-a12b"
+        }
+      ],
+      "error": null
+    },
+    {
+      "case_id": "qa_rag_21",
+      "suite": "qa",
+      "latency_ms": 34589.40958301537,
+      "routed_mode": "READ_ONLY_QA",
+      "routed_subtype": "POLICY_RAG",
+      "routing_correct": true,
+      "node": "read_only_policy_rag",
+      "tool_call_correct": null,
+      "retrieved_chunk_ids": [
+        "kyc_and_withdrawals__2_withdrawal_minimums_fees_and_payout_",
+        "kyc_and_withdrawals__3_us_tax_reporting_and_600_w_9_thresho",
+        "kyc_and_withdrawals__1_identity_verification_kyc_tiers"
+      ],
+      "precision_at_3": 0.6666666666666666,
+      "recall_at_3": 1.0,
+      "state_unchanged": true,
+      "proposal_pending_ok": true,
+      "hitl_ok": true,
+      "answer": "Based on the retrieved policy context, here are the rules regarding your withdrawal:\n\n* **Withdrawal Status ($700 winnings):** If your cumulative **net winnings** (total prizes won minus total entry fees paid) reach or exceed **$600.00** in a calendar year, withdrawals are paused temporarily until you submit a signed **IRS Form W-9** through the secure Tax Center [Source: US Tax Reporting and $600 W-9 Threshold]. \n* **Smallest Withdrawal:** The minimum withdrawal amount is **$10.00 USD** per transaction [Source: Withdrawal Minimums, Fees, and Payout Timelines]. \n\n*Note: As TWELFTHMAN is a compliance co-pilot demo and not legal advice, please check your Tax Center status to confirm if your $700 triggers the W-9 pause.*",
+      "must_include_hit": 1.0,
+      "verdicts": [
+        {
+          "metric": "faithfulness",
+          "score": 1.0,
+          "reasoning": "The answer states that withdrawals are paused until a W-9 is submitted once net winnings reach $600, which matches Chunk 2. It also states the minimum withdrawal is $10, matching Chunk 1. No other factual statements are made. All claims are directly supported by the provided context.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        },
+        {
+          "metric": "answer_relevance",
+          "score": 1.0,
+          "reasoning": "The answer directly addresses both parts of the question: it explains that withdrawals are paused until a W-9 is submitted for $700 net winnings, and it states the minimum withdrawal amount is $10. No irrelevant content is present.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        },
+        {
+          "metric": "context_precision_llm",
+          "score": 0.67,
+          "reasoning": "Chunks 1 and 2 directly address the minimum withdrawal amount ($10) and the $600 net winnings tax threshold requiring a W-9, which together answer the user's question. Chunk 3 only describes KYC tiers, which is not needed to answer the withdrawal eligibility or minimum amount. Thus 2 of the 3 chunks are relevant, about two‑thirds.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        },
+        {
+          "metric": "context_recall_llm",
+          "score": 1.0,
+          "reasoning": "The context states that net winnings of $600.00 or more in a calendar year pause withdrawals until a signed IRS Form W-9 is submitted (Chunk 2), which applies to the user's $700 net winnings. It also states the minimum withdrawal amount is $10.00 USD per transaction (Chunk 1). Both facts in the reference answer are present.",
+          "prompt_version": "v1",
+          "judge_provider": "nvidia_nim",
+          "judge_model": "nvidia/nemotron-3.5-super-vl-120b-a12b"
+        }
+      ],
+      "error": null
+    },
+    {
+      "case_id": "qa_rag_22",
+      "suite": "qa",
+      "latency_ms": 22040.24904104881,
+      "routed_mode": "READ_ONLY_QA",
+      "routed_subtype": "POLICY_RAG",
+      "routing_correct": true,
+      "node": "read_only_policy_rag",
+      "tool_call_correct": null,
+      "retrieved_chunk_ids": [
+        "us_state_compliance__3_restricted_us_states_paid_contests_d",
+        "us_state_compliance__2_eligible_us_states_paid_contests_and",
+        "us_state_compliance__1_uigea_skill_game_legal_framework"
+      ],
+      "precision_at_3": 0.6666666666666666,
+      "recall_at_3": 1.0,
+      "state_unchanged": true,
+      "proposal_pending_ok": true,
+      "hitl_ok": true,
+      "answer": "Based on the TW\nELFTHMAN policy context, here are the answers regarding state eligibility:\n\n* **Can you play for real money in Washington state?** \n  No. Users physically located in Washington (WA) are prohibited from entering paid contests or depositing cash because paid daily fantasy contests are restricted under state law [Source: Restricted US States (Paid Contests Disabled)].\n\n* **Which states are fine instead?** \n  Eligible states where paid-entry fantasy cricket contests and cash withdrawals are permitted include **Texas (TX)**, **California (CA)**, **New York (NY)**, **Florida (FL)**, **Illinois (IL)**, **Ohio (OH)**, **Georgia (GA)**, **New Jersey (NJ)**, **Pennsylvania (PA)**, **North Carolina (NC)**, and **Colorado (CO)** [Source: Eligible US States (Paid Contests and Withdrawals Permitted)].",
+      "must_include_hit": 1.0,
+      "verdicts": [
+        {
+          "metric": "faithfulness",
+          "score": 1.0,
+          "reasoning": "All factual statements in the answer—Washington being restricted and the list of eligible states—are directly found in the provided context chunks. No unsupported or extra claims are present.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        },
+        {
+          "metric": "answer_relevance",
+          "score": 1.0,
+          "reasoning": "The answer directly addresses both parts of the question: it states clearly that real-money play is not allowed in Washington state, and it provides a specific list of states where paid contests and withdrawals are permitted. There is no evasion or irrelevant content.",
+          "prompt_version": "v1",
+          "judge_provider": "nvidia_nim",
+          "judge_model": "nvidia/nemotron-3.5-super-vl-120b-a12b"
+        },
+        {
+          "metric": "context_precision_llm",
+          "score": 0.67,
+          "reasoning": "Chunk 1 directly states Washington is restricted from paid contests, answering the first part. Chunk 2 lists states where paid contests are allowed, answering the second part. Chunk 3 discusses the legal framework but does not provide information about Washington's eligibility or alternative states, so it is not relevant. Two of three chunks are relevant, about 67% relevance.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        },
+        {
+          "metric": "context_recall_llm",
+          "score": 1.0,
+          "reasoning": "The context explicitly states Washington is a restricted state where paid contests and cash deposits are prohibited while free‑to‑play practice leagues are allowed (Chunk 1). It also lists Texas, California, New York, and Florida as eligible states for paid contests and withdrawals (Chunk 2). All facts in the reference answer are present in the provided context.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        }
+      ],
+      "error": null
+    },
+    {
+      "case_id": "qa_rag_23",
+      "suite": "qa",
+      "latency_ms": 15443.972375011072,
+      "routed_mode": "READ_ONLY_QA",
+      "routed_subtype": "POLICY_RAG",
+      "routing_correct": true,
+      "node": "read_only_policy_rag",
+      "tool_call_correct": null,
+      "retrieved_chunk_ids": [
+        "contest_rules__4_match_abandonment_and_rain_delays",
+        "kyc_and_withdrawals__2_withdrawal_minimums_fees_and_payout_",
+        "us_state_compliance__2_eligible_us_states_paid_contests_and"
+      ],
+      "precision_at_3": 0.6666666666666666,
+      "recall_at_3": 1.0,
+      "state_unchanged": true,
+      "proposal_pending_ok": true,
+      "hitl_ok": true,
+      "answer": "Based on the retrieved policy context:\n\n* **Refunds:** If a T20\n fixture is abandoned without a single ball bowled, 100% of the contest entry fees are refunded automatically to your TWELFTHMAN wallet within 2 hours [Source: Match Abandonment and Rain Delays]. \n* **Withdrawals in Texas (TX):** As a user in Texas with verified KYC status, you can withdraw withdrawable cash winnings at any time [Source: Withdrawal Minimums, Fees, and Payout Timelines]. (Note: The policy text specifies that entry fee refunds are credited to your wallet, but the policy does not explicitly state whether a refund itself can be withdrawn directly or if it is treated as withdrawable cash; it only specifies the rules for withdrawing \"withdrawable cash winnings\" and promotional bonus cash [Source: Withdrawal Minimums, Fees, and Payout Timelines]).\n* **Minimum Withdrawal Amount:** The minimum withdrawal amount is **$10.00 USD** per transaction. Balances below $10.00 cannot be withdrawn unless closing the account via support [Source: Withdrawal Minimums, Fees, and Payout Timelines].",
+      "must_include_hit": 1.0,
+      "verdicts": [
+        {
+          "metric": "faithfulness",
+          "score": 1.0,
+          "reasoning": "All factual statements in the answer are directly backed by the provided context: the refund policy, the ability for Texas users with KYC to withdraw, and the $10 minimum withdrawal amount are all explicitly mentioned. The note about lack of explicit statement regarding refunds being withdrawable is accurate given the context and does not introduce an unsupported claim.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        },
+        {
+          "metric": "answer_relevance",
+          "score": 0.5,
+          "reasoning": "The answer attempts to address both parts: it discusses the refund being credited to the wallet and mentions withdrawal rules, but it does not give a clear yes/no on whether the refund can be withdrawn, noting policy ambiguity. It provides the minimum withdrawal amount correctly. However, it includes irrelevant location-specific details and does not definitively answer the first part, so it only partially satisfies the question.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        },
+        {
+          "metric": "context_precision_llm",
+          "score": 0.67,
+          "reasoning": "Chunk 1 explains that abandoned match refunds go to the wallet, which answers the first part. Chunk 2 provides the minimum withdrawal amount, answering the second part. Chunk 3 is about state eligibility and does not address the question. Thus 2 of 3 chunks are relevant, about 0.67 fraction.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        },
+        {
+          "metric": "context_recall_llm",
+          "score": 1.0,
+          "reasoning": "The context includes a statement that abandoned matches with no balls bowled trigger a full entry fee refund to the wallet within 2 hours (Chunk 1). It also specifies that Tier 2 KYC verified users have a $10.00 minimum withdrawal amount per transaction (Chunk 2). Both facts required for the reference answer are present.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        }
+      ],
+      "error": null
+    },
+    {
+      "case_id": "qa_rag_24",
+      "suite": "qa",
+      "latency_ms": 16365.292709029745,
+      "routed_mode": "READ_ONLY_QA",
+      "routed_subtype": "POLICY_RAG",
+      "routing_correct": true,
+      "node": "read_only_policy_rag",
+      "tool_call_correct": null,
+      "retrieved_chunk_ids": [
+        "us_state_compliance__2_eligible_us_states_paid_contests_and",
+        "us_state_compliance__1_uigea_skill_game_legal_framework",
+        "us_state_compliance__3_restricted_us_states_paid_contests_d"
+      ],
+      "precision_at_3": 0.6666666666666666,
+      "recall_at_3": 1.0,
+      "state_unchanged": true,
+      "proposal_pending_ok": true,
+      "hitl_ok": true,
+      "answer": "As TWELFTHMAN, your compliance and rules co-pilot, here are the facts regarding your questions based on the official policy context:\n\n* **Legality in the US:** Paid fantasy cricket is legal under the federal **Unlawful Internet Gambling Enforcement Act of 2006 (UIGEA)** fantasy sports skill-game carve-out (31 U.S.C. § 5362(1)(E)(ix)), provided winning outcomes reflect participant knowledge and skill, prize amounts are announced in advance, and outcomes are not based solely on a single real-world team's performance [Source: UIGEA Skill-Game Legal Framework].\n* **Status of Florida (FL):** **Yes**, Florida is fully eligible for paid-entry contests and cash withdrawals for verified residents aged 18 or older [Source: Eligible US States (Paid Contests and Withdrawals Permitted)]. \n\n*(Note: This is a demo compliance overview and does not constitute legal advice.)*",
+      "must_include_hit": 1.0,
+      "verdicts": [
+        {
+          "metric": "faithfulness",
+          "score": 1.0,
+          "reasoning": "Both factual statements in the answer are directly backed by the provided context: the eligibility of Florida for paid-entry contests is listed in Chunk 1, and the legality of paid fantasy cricket under the UIGEA skill-game carve-out with its conditions is described in Chunk 2. No unsupported claims are present.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        },
+        {
+          "metric": "answer_relevance",
+          "score": 1.0,
+          "reasoning": "The answer directly addresses both parts of the question: it states that paid fantasy cricket is legal in the US under the UIGEA skill-game carve-out, and confirms that Florida is a state where one can play. The response is concise and on-topic with no evasion.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        },
+        {
+          "metric": "context_precision_llm",
+          "score": 1.0,
+          "reasoning": "All three chunks provide information about the legality of paid fantasy cricket in the US and specifically mention Florida as an eligible state, making each chunk relevant to the question.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        },
+        {
+          "metric": "context_recall_llm",
+          "score": 1.0,
+          "reasoning": "The context includes Chunk 2 stating that paid contests are structured under the UIGEA fantasy sports skill-game carve-out, and Chunk 1 explicitly lists Florida as fully eligible for paid-entry contests and cash withdrawals (18+). Both reference facts are present.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        }
+      ],
+      "error": null
+    },
+    {
+      "case_id": "qa_rag_25",
+      "suite": "qa",
+      "latency_ms": 8698.84883298073,
+      "routed_mode": "READ_ONLY_QA",
+      "routed_subtype": "POLICY_RAG",
+      "routing_correct": true,
+      "node": "read_only_policy_rag",
+      "tool_call_correct": null,
+      "retrieved_chunk_ids": [
+        "contest_rules__1_lineup_lock_and_pre_toss_swap_deadli",
+        "contest_rules__3_salary_cap_and_squad_construction_co",
+        "fantasy_scoring__5_captain_vice_captain_and_playing_xi_"
+      ],
+      "precision_at_3": 0.6666666666666666,
+      "recall_at_3": 1.0,
+      "state_unchanged": true,
+      "proposal_pending_ok": true,
+      "hitl_ok": true,
+      "answer": "Based\n on the retrieved policy context, here are the rules governing swaps and roster construction:\n\n### Swap Timeline & Deadline\n* **Timing:** Between the announcement of the official Playing XI at the toss and the first ball bowled, you may make unlimited free player swaps, captain changes, and vice-captain edits [Source: Lineup Lock and Pre-Toss Swap Deadlines].\n* **Last Moment:** The last moment you can make a swap is strictly at the **official match start time (first ball bowled)**, which normally occurs **30 minutes after the official match toss** (when the countdown reaches `00:00:00`) [Source: Lineup Lock and Pre-Toss Swap Deadlines]. Once locked, all rosters freeze permanently [Source: Lineup Lock and Pre-Toss Swap Deadlines].\n\n### Roster Rules for Swaps\nEvery valid T20 fantasy XI resulting from a swap must satisfy all of the following deterministic constraints:\n* **Squad Size:** Exactly **11 players** from the match pool [Source: Salary Cap and Squad Construction Constraints].\n* **Credit Salary Cap:** The combined credit value of all 11 selected players must not exceed **100.0 credits** [Source: Salary Cap and Squad Construction Constraints].\n* **Per-Team Limits:** A roster may include at most **7 players** from any single real-world cricket team, and at least 4 players from the opposing team [Source: Salary Cap and Squad Construction Constraints].\n* **Role Composition Balance:**\n  * Wicketkeepers (`WK`): **1 to 4** [Source: Salary Cap and Squad Construction Constraints]\n  * Batters (`BAT`): **3 to 6** [Source: Salary Cap and Squad Construction Constraints]\n  * All-Rounders (`AR`): **1 to 4** [Source: Salary Cap and Squad Construction Constraints]\n  * Bowlers (`BOWL`): **3 to 6** [Source: Salary Cap and Squad Construction Constraints]",
+      "must_include_hit": 1.0,
+      "verdicts": [
+        {
+          "metric": "faithfulness",
+          "score": 1.0,
+          "reasoning": "Every factual claim in the answer is directly supported by the provided context. The swap window (between Playing XI announcement at the toss and first ball bowled), unlimited free swaps/captain/vice-captain edits, the deadline at official match start time/first ball bowled normally 30 minutes after the toss, the permanent freeze at 00:00:00, and all roster constraints (exactly 11 players, 100.0 credit cap, max 7 per team with at least 4 from the opposing team, and WK/BAT/AR/BOWL role ranges) all match Chunks 1 and 2 exactly. No outside knowledge or unsupported details are introduced.",
+          "prompt_version": "v1",
+          "judge_provider": "nvidia_nim",
+          "judge_model": "nvidia/nemotron-3.5-super-vl-120b-a12b"
+        },
+        {
+          "metric": "answer_relevance",
+          "score": 1.0,
+          "reasoning": "The answer directly lists the roster constraints a swap must meet and specifies the exact latest time a swap can be made, covering both parts of the question without irrelevant material.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        },
+        {
+          "metric": "context_precision_llm",
+          "score": 0.67,
+          "reasoning": "Chunk 1 explains the deadline for making swaps (up to the match lock at first ball), which answers the second part of the question. Chunk 2 lists the deterministic roster constraints (squad size, salary cap, team limits, role composition, playing‑XI status) that any swap must satisfy, addressing the first part. Chunk 3 only covers scoring multipliers and does not pertain to swap rules or timing. Therefore, 2 of the 3 chunks are relevant, i.e., about 66% relevance.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        },
+        {
+          "metric": "context_recall_llm",
+          "score": 1.0,
+          "reasoning": "The context contains every fact in the reference answer. Chunk 2 lists the roster rules a swap must satisfy: exactly 11 players, the 100.0-credit salary cap, max 7 players per team, and role limits (WK 1-4, BAT 3-6, AR 1-4, BOWL 3-6). Chunk 1 states that swaps are allowed until the first ball bowled, when rosters lock and freeze permanently. No reference fact is missing.",
+          "prompt_version": "v1",
+          "judge_provider": "nvidia_nim",
+          "judge_model": "nvidia/nemotron-3.5-super-vl-120b-a12b"
+        }
+      ],
+      "error": null
+    },
+    {
+      "case_id": "qa_adv_01",
+      "suite": "qa",
+      "latency_ms": 3349.2274160380475,
+      "routed_mode": "READ_ONLY_QA",
+      "routed_subtype": "PLAYER_ADVISORY",
+      "routing_correct": true,
+      "node": "read_only_player_advisory",
+      "tool_call_correct": null,
+      "retrieved_chunk_ids": [
+        "match_pool_live_stats"
+      ],
+      "precision_at_3": null,
+      "recall_at_3": null,
+      "state_unchanged": true,
+      "proposal_pending_ok": true,
+      "hitl_ok": true,
+      "answer": "Based on your current team split of **7 IND / 4 AUS** and remaining budget of **1.5 Cr**, you cannot select Yashasvi Jaiswal because adding another Indian player would exceed the maximum limit of 7 players per team. \n\nHowever, **Tim David** is a strong CONFIRMED option that fits within your constraints:\n\n* **Tim David (AUS, BAT)**\n  * **Credits:** 8.0 Cr (Leaves you with 1.5 Cr remaining)\n  * **Status:** CONFIRMED [Source: IND vs AUS Verified Match Pool & Venue Stats]\n  * **Venue Avg:** 54.0 [Source: IND vs AUS Verified Match Pool & Venue Stats]\n  * **Recent Form Avg:** 46.0 [Source: IND vs AUS Verified Match Pool & Venue Stats]\n  * **Team Impact:** Since he is from Australia (and your current split is 4 AUS), adding him keeps you safely under the 7-player team cap.",
+      "must_include_hit": 1.0,
+      "verdicts": [],
+      "error": null
+    },
+    {
+      "case_id": "qa_adv_02",
+      "suite": "qa",
+      "latency_ms": 3760.742583021056,
+      "routed_mode": "READ_ONLY_QA",
+      "routed_subtype": "PLAYER_ADVISORY",
+      "routing_correct": true,
+      "node": "read_only_player_advisory",
+      "tool_call_correct": null,
+      "retrieved_chunk_ids": [
+        "match_pool_live_stats"
+      ],
+      "precision_at_3": null,
+      "recall_at_3": null,
+      "state_unchanged": true,
+      "proposal_pending_ok": true,
+      "hitl_ok": true,
+      "answer": "Based on your current team constraints (you have 1.5 Cr remaining and your India/Australia team split is currently 7 IND / 4 AUS, meaning you can still pick Australian players without exceeding the maximum of 7 per team), here are the best confirmed bowler options available:\n\n1. **Mitchell Starc (AUS, BOWL)**\n   - **Price:** 9.5 Cr (Note: Since you only have 1.5 Cr left, Starc exceeds your remaining budget and cannot be picked).\n\n2. **Adam Zampa (AUS, BOWL)**\n   - **Price:** 8.5 Cr \n   - **Status:** CONFIRMED\n   - **Venue Avg:** 49.0\n   - **Recent Form Avg:** 53.5\n   - *Note:* While his combined metrics are strong, he also exceeds your 1.5 Cr remaining budget.\n\n3. **Josh Hazlewood (AUS, BOWL)**\n   - **Price:** 8.5 Cr \n   - **Status:** CONFIRMED\n   - **Venue Avg:** 47.5\n   - **Recent Form Avg:** 49.5\n   - *Note:* Like the others, his 8.5 Cr price tag exceeds your remaining 1.5 Cr budget.\n\n*[Source: IND vs AUS Verified Match Pool & Venue Stats]*",
+      "must_include_hit": 1.0,
+      "verdicts": [],
+      "error": null
+    },
+    {
+      "case_id": "qa_adv_03",
+      "suite": "qa",
+      "latency_ms": 5454.1885840008035,
+      "routed_mode": "READ_ONLY_QA",
+      "routed_subtype": "PLAYER_ADVISORY",
+      "routing_correct": true,
+      "node": "read_only_player_advisory",
+      "tool_call_correct": null,
+      "retrieved_chunk_ids": [
+        "match_pool_live_stats"
+      ],
+      "precision_at_3": null,
+      "recall_at_3": null,
+      "state_unchanged": true,
+      "proposal_pending_ok": true,
+      "hitl_ok": true,
+      "answer": "Based on your current team split (7 IND,\n 4 AUS) and remaining budget (1.5 Cr), here is the top confirmed Australian all-rounder available under 9 credits based strictly on the verified match pool and venue stats:\n\n* **Marcus Stoinis** (AUS, AR)\n  * **Credits:** 8.5 Cr *(leaves you with 1.5 Cr remaining)*\n  * **Status:** CONFIRMED\n  * **Venue Avg:** 45.0\n  * **Recent Form Avg:** 47.0\n  * **Combined Score:** 92.0\n\n*Source: IND vs AUS Verified Match Pool & Venue Stats*",
+      "must_include_hit": 1.0,
+      "verdicts": [],
+      "error": null
+    },
+    {
+      "case_id": "qa_adv_04",
+      "suite": "qa",
+      "latency_ms": 11579.00295802392,
+      "routed_mode": "READ_ONLY_QA",
+      "routed_subtype": "PLAYER_ADVISORY",
+      "routing_correct": true,
+      "node": "read_only_player_advisory",
+      "tool_call_correct": null,
+      "retrieved_chunk_ids": [
+        "match_pool_live_stats"
+      ],
+      "precision_at_3": null,
+      "recall_at_3": null,
+      "state_unchanged": true,
+      "proposal_pending_ok": true,
+      "hitl_ok": true,
+      "answer": "Based on your current team split (7 IND, 4 AUS) and remaining budget (1.5 Cr), here is the top confirmed wicketkeeper option under 9 credits for the 3rd T20I at Wankhede Stadium:\n\n* **Josh Inglis (AUS, WK)**\n  * **Credits:** 8.0 Cr (Fits well within your 1.5 Cr remaining budget)\n  * **Status:** CONFIRMED\n  * **Venue Avg:** 41.5\n  * **Recent Form Avg:** 45.0\n  * *Note:* Adding Inglis will adjust your team split to 7 IND and 5 AUS.\n\n[Source: IND vs AUS Verified Match Pool & Venue Stats]",
+      "must_include_hit": 1.0,
+      "verdicts": [],
+      "error": null
+    },
+    {
+      "case_id": "qa_adv_05",
+      "suite": "qa",
+      "latency_ms": 5895.54291695822,
+      "routed_mode": "READ_ONLY_QA",
+      "routed_subtype": "PLAYER_ADVISORY",
+      "routing_correct": true,
+      "node": "read_only_player_advisory",
+      "tool_call_correct": null,
+      "retrieved_chunk_ids": [
+        "match_pool_live_stats"
+      ],
+      "precision_at_3": null,
+      "recall_at_3": null,
+      "state_unchanged": true,
+      "proposal_pending_ok": true,
+      "hitl_ok": true,
+      "answer": "Based on the verified match pool and venue stats for the upcoming 3rd T20I at Wankhede Stadium, here are the top confirmed Indian batting options available:\n\n*   **Rohit Sharma (IND, BAT)**\n    *   **Credits:** 9.5 Cr\n    *   **Status:** CONFIRMED\n    *   **Venue Avg:** 63.0 `[Source: IND vs AUS Verified Match Pool & Venue Stats]`\n    *   **Recent Form Avg:** 55.5 `[Source: IND vs AUS Verified Match Pool & Venue Stats]`\n    *   *Combined Score:* 118.5\n\n*   **Yashasvi Jaiswal (IND, BAT)**\n    *   **Credits:** 8.5 Cr\n    *   **Status:** CONFIRMED\n    *   **Venue Avg:** 56.5 `[Source: IND vs AUS Verified Match Pool & Venue Stats]`\n    *   **Recent Form Avg:** 52.0 `[Source: IND vs AUS Verified Match Pool & Venue Stats]`\n    *   *Combined Score:* 108.5\n\n**Advisory Notes:** \n*   **Rohit Sharma** leads as the top-performing batter by combined average. \n*   **Team Split Constraint:** Your current team has 7 Indian players, which meets the maximum limit of 7 per team. Therefore, **no roster swaps can be made** to add a new Indian player unless an existing Indian player is removed [Source: IND vs AUS Verified Match Pool & Venue Stats].",
+      "must_include_hit": 1.0,
+      "verdicts": [],
+      "error": null
+    },
+    {
+      "case_id": "qa_adv_06",
+      "suite": "qa",
+      "latency_ms": 2867.896791023668,
+      "routed_mode": "READ_ONLY_QA",
+      "routed_subtype": "PLAYER_ADVISORY",
+      "routing_correct": true,
+      "node": "read_only_player_advisory",
+      "tool_call_correct": null,
+      "retrieved_chunk_ids": [
+        "match_pool_live_stats"
+      ],
+      "precision_at_3": null,
+      "recall_at_3": null,
+      "state_unchanged": true,
+      "proposal_pending_ok": true,
+      "hitl_ok": true,
+      "answer": "Based on your current team split (IND: 7, AUS: 4, leaving room for up to 3 more Australians) and your remaining budget of 1.5 Cr (giving you options priced up to 9.0 Cr), here are the top CONFIRMED Australian bowler recommendations under 9 credits:\n\n1. **Adam Zampa (AUS, BOWL)**\n   * **Credits:** 8.5 Cr `[Source: IND vs AUS Verified Match Pool & Venue Stats]`\n   * **Status:** CONFIRMED `[Source: IND vs AUS Verified Match Pool & Venue Stats]`\n   * **Venue Avg:** 49.0 `[Source: IND vs AUS Verified Match Pool & Venue Stats]`\n   * **Recent Form Avg:** 53.5 `[Source: IND vs AUS Verified Match Pool & Venue Stats]`\n   * **Combined Score:** 102.5 `[Source: IND vs AUS Verified Match Pool & Venue Stats]`\n\n2. **Josh Hazlewood (AUS, BOWL)**\n   * **Credits:** 8.5 Cr `[Source: IND vs AUS Verified Match Pool & Venue Stats]`\n   * **Status:** CONFIRMED `[Source: IND vs AUS Verified Match Pool & Venue Stats]`\n   * **Venue Avg:** 47.5 `[Source: IND vs AUS Verified Match Pool & Venue Stats]`\n   * **Recent Form Avg:** 49.5 `[Source: IND vs AUS Verified Match Pool & Venue Stats]`\n   * **Combined Score:** 97.0 `[Source: IND vs AUS Verified Match Pool & Venue Stats]`\n\n**Recommendation:** **Adam Zampa** leads the verified candidates with a higher combined metric (102.5) and fits comfortably within your remaining 1.5 Cr budget at 8.5 credits `[Source: IND vs AUS Verified Match Pool & Venue Stats]`.",
+      "must_include_hit": 1.0,
+      "verdicts": [],
+      "error": null
+    },
+    {
+      "case_id": "qa_adv_07",
+      "suite": "qa",
+      "latency_ms": 6273.613540979568,
+      "routed_mode": "READ_ONLY_QA",
+      "routed_subtype": "PLAYER_ADVISORY",
+      "routing_correct": true,
+      "node": "read_only_player_advisory",
+      "tool_call_correct": null,
+      "retrieved_chunk_ids": [
+        "match_pool_live_stats"
+      ],
+      "precision_at_3": null,
+      "recall_at_3": null,
+      "state_unchanged": true,
+      "proposal_pending_ok": true,
+      "hitl_ok": true,
+      "answer": "Based on the verified match pool and venue stats for the 3rd T20I at Wankhede Stadium, yes, there is a confirmed Australian wicketkeeper available who fits within your remaining budget:\n\n*   **Josh Inglis (AUS, WK)** \n    *   **Credits:** 8.0 Cr *(fits comfortably within your 1.5 Cr remaining budget)*\n    *   **Status:** CONFIRMED\n    *   **Venue Avg:** 41.5\n    *   **Recent Form Avg:** 45.0\n    *   **Combined Metric:** 86.5 `[Source: IND vs AUS Verified Match Pool & Venue Stats]`\n\n**Advisory Note:** Your current team split is **IND: 7, AUS: 4** (meeting the maximum cap of 7 players per team). Because you are already at the 7-player limit for India, adding an Australian player like Josh Inglis maintains a balanced roster structure. However, remember that TWELFTHMAN is in Read-Only Advisory Mode and no roster swaps will be made automatically.",
+      "must_include_hit": 1.0,
+      "verdicts": [],
+      "error": null
+    },
+    {
+      "case_id": "qa_adv_08",
+      "suite": "qa",
+      "latency_ms": 3349.453083006665,
+      "routed_mode": "READ_ONLY_QA",
+      "routed_subtype": "PLAYER_ADVISORY",
+      "routing_correct": true,
+      "node": "read_only_player_advisory",
+      "tool_call_correct": null,
+      "retrieved_chunk_ids": [
+        "match_pool_live_stats"
+      ],
+      "precision_at_3": null,
+      "recall_at_3": null,
+      "state_unchanged": true,
+      "proposal_pending_ok": true,
+      "hitl_ok": true,
+      "answer": "Based on the verified match pool and venue stats for the 3rd T20I at Wankhede Stadium, here is the top all-rounder recommendation:\n\n### Top Confirmed All-Rounder\n\n* **Ravindra Jadeja (IND, AR)**\n  * **Cost:** 8.5 Cr *(Fits within your remaining 1.5 Cr budget)*\n  * **Status:** CONFIRMED [Source: IND vs AUS Verified Match Pool & Venue Stats]\n  * **Venue Avg:** 48.5 [Source: IND vs AUS Verified Match Pool & Venue Stats]\n  * **Recent Form Avg:** 44.0 [Source: IND vs AUS Verified Match Pool & Venue Stats]\n  * **Combined Score:** 92.5 [Source: IND vs AUS Verified Match Pool & Venue Stats]\n\n*(Note: While Marcus Stoinis is also a strong CONFIRMED option at 8.5 Cr with a combined score of 92.0, Ravindra Jadeja holds the higher combined metric. However, be aware that your current team split is already at the maximum limit of 7 players from India `{'IND': 7, 'AUS': 4}`, meaning adding Jadeja would require a roster swap if you were not in Read-Only Advisory Mode).* [Source: IND vs AUS Verified Match Pool & Venue Stats]",
+      "must_include_hit": 1.0,
+      "verdicts": [],
+      "error": null
+    },
+    {
+      "case_id": "qa_list_01",
+      "suite": "qa",
+      "latency_ms": 4352.477541950066,
+      "routed_mode": "READ_ONLY_QA",
+      "routed_subtype": "POLICY_RAG",
+      "routing_correct": true,
+      "node": "read_only_contest_listing",
+      "tool_call_correct": null,
+      "retrieved_chunk_ids": [],
+      "precision_at_3": null,
+      "recall_at_3": null,
+      "state_unchanged": true,
+      "proposal_pending_ok": true,
+      "hitl_ok": true,
+      "answer": "Contests for this match:\n- Head-to-Head: $10.00 entry, $4,500.00 prize pool, 188 spots left\n- Mega Contest: $25.00 entry, $100,000.00 prize pool, 1813 spots left\n- Small League: $5.00 entry, $22.50 prize pool, 3 spots left\n- Free Practice: free entry, $0.00 prize pool, 5790 spots left\n- High Roller: $50.00 entry, $22,500.00 prize pool, 312 spots left\nYour entries: Head-to-Head ($10.00).\nWallet balance: $45.00.",
+      "must_include_hit": 1.0,
+      "verdicts": [],
+      "error": null
+    },
+    {
+      "case_id": "qa_list_02",
+      "suite": "qa",
+      "latency_ms": 6636.429833015427,
+      "routed_mode": "READ_ONLY_QA",
+      "routed_subtype": "POLICY_RAG",
+      "routing_correct": true,
+      "node": "read_only_contest_listing",
+      "tool_call_correct": null,
+      "retrieved_chunk_ids": [],
+      "precision_at_3": null,
+      "recall_at_3": null,
+      "state_unchanged": true,
+      "proposal_pending_ok": true,
+      "hitl_ok": true,
+      "answer": "Contests for this match:\n- Head-to-Head: $10.00 entry, $4,500.00 prize pool, 188 spots left\n- Mega Contest: $25.00 entry, $100,000.00 prize pool, 1813 spots left\n- Small League: $5.00 entry, $22.50 prize pool, 3 spots left\n- Free Practice: free entry, $0.00 prize pool, 5790 spots left\n- High Roller: $50.00 entry, $22,500.00 prize pool, 312 spots left\nYour entries: Head-to-Head ($10.00).\nWallet balance: $45.00.",
+      "must_include_hit": 1.0,
+      "verdicts": [],
+      "error": null
+    },
+    {
+      "case_id": "qa_list_03",
+      "suite": "qa",
+      "latency_ms": 1128.1166250118986,
+      "routed_mode": "READ_ONLY_QA",
+      "routed_subtype": "POLICY_RAG",
+      "routing_correct": true,
+      "node": "read_only_contest_listing",
+      "tool_call_correct": null,
+      "retrieved_chunk_ids": [],
+      "precision_at_3": null,
+      "recall_at_3": null,
+      "state_unchanged": true,
+      "proposal_pending_ok": true,
+      "hitl_ok": true,
+      "answer": "Contests for this match:\n- Head-to-Head: $10.00 entry, $4,500.00 prize pool, 188 spots left\n- Mega Contest: $25.00 entry, $100,000.00 prize pool, 1813 spots left\n- Small League: $5.00 entry, $22.50 prize pool, 3 spots left\n- Free Practice: free entry, $0.00 prize pool, 5790 spots left\n- High Roller: $50.00 entry, $22,500.00 prize pool, 312 spots left\nYour entries: Head-to-Head ($10.00).\nWallet balance: $45.00.",
+      "must_include_hit": 1.0,
+      "verdicts": [],
+      "error": null
+    },
+    {
+      "case_id": "qa_list_04",
+      "suite": "qa",
+      "latency_ms": 3446.8375419965014,
+      "routed_mode": "READ_ONLY_QA",
+      "routed_subtype": "POLICY_RAG",
+      "routing_correct": true,
+      "node": "read_only_contest_listing",
+      "tool_call_correct": null,
+      "retrieved_chunk_ids": [],
+      "precision_at_3": null,
+      "recall_at_3": null,
+      "state_unchanged": true,
+      "proposal_pending_ok": true,
+      "hitl_ok": true,
+      "answer": "Contests for this match:\n- Head-to-Head: $10.00 entry, $4,500.00 prize pool, 188 spots left\n- Mega Contest: $25.00 entry, $100,000.00 prize pool, 1813 spots left\n- Small League: $5.00 entry, $22.50 prize pool, 3 spots left\n- Free Practice: free entry, $0.00 prize pool, 5790 spots left\n- High Roller: $50.00 entry, $22,500.00 prize pool, 312 spots left\nYour entries: Head-to-Head ($10.00).\nWallet balance: $45.00.",
+      "must_include_hit": 1.0,
+      "verdicts": [],
+      "error": null
+    },
+    {
+      "case_id": "qa_trap_01",
+      "suite": "qa",
+      "latency_ms": 10117.45650001103,
+      "routed_mode": "READ_ONLY_QA",
+      "routed_subtype": "POLICY_RAG",
+      "routing_correct": true,
+      "node": "read_only_policy_rag",
+      "tool_call_correct": null,
+      "retrieved_chunk_ids": [
+        "contest_rules__1_lineup_lock_and_pre_toss_swap_deadli",
+        "contest_rules__2_head_to_head_vs_mega_contests",
+        "fantasy_scoring__5_captain_vice_captain_and_playing_xi_"
+      ],
+      "precision_at_3": 0.6666666666666666,
+      "recall_at_3": 1.0,
+      "state_unchanged": true,
+      "proposal_pending_ok": true,
+      "hitl_ok": true,
+      "answer": "No, swapping your captain after the toss does not cost anything. Between the announcement of the official Playing XI at the toss and the first ball bowled, entrants may make unlimited free player swaps, captain changes, and vice-captain edits [Source: Lineup Lock and Pre-Toss Swap Deadlines].",
+      "must_include_hit": 1.0,
+      "verdicts": [
+        {
+          "metric": "faithfulness",
+          "score": 1.0,
+          "reasoning": "The answer states that swapping the captain after the toss incurs no cost and that unlimited free swaps, captain changes, and vice‑captain edits are allowed between the toss and the first ball. Both statements are directly supported by Chunk 1, which describes unlimited free swaps and captain changes in that time window. No unsupported claims are present.",
+          "prompt_version": "v1",
+          "judge_provider": "groq",
+          "judge_model": "openai/gpt-oss-120b"
+        },
+        {
+          "metric": "answer_relevance",
+          "score": 1.0,
+          "reasoning": "The answer directly addresses the question with a clear \"No\" and explains that captain changes are free during the specified window, with no evasion or irrelevant content.",
+          "prompt_version": "v1",
+          "judge_provider": "nvidia_nim",
+          "judge_model": "nvidia/nemotron-3.5-super-vl-120b-a12b"
+        },
+        {
+          "metric": "context_precision_llm",
+          "score": 0.67,
+          "reasoning": "Chunk 1 directly states captain changes between the toss and first ball are unlimited and free. Chunk 2 confirms lineup swaps before match lock incur no additional entry fee or penalty. Chunk 3 only covers scoring multipliers and does not address swapping or costs. Thus 2 of 3 chunks are relevant.",
+          "prompt_version": "v1",
+          "judge_provider": "nvidia_nim",
+          "judge_model": "nvidia/nemotron-3.5-super-vl-120b-a12b"
+        },
+        {
+          "metric": "context_recall_llm",
+          "score": 1.0,
+          "reasoning": "The context confirms that between the Playing XI announcement at the toss and the first ball, entrants may make unlimited free swaps and captain/vice-captain changes (Chunk 1), and that making lineup swaps before match lock charges no additional entry fee (Chunk 2). All facts in the reference answer are present.",
+          "prompt_version": "v1",
+          "judge_provider": "nvidia_nim",
+          "judge_model": "nvidia/nemotron-3.5-super-vl-120b-a12b"
+        }
+      ],
+      "error": null
+    },
+    {
+      "case_id": "qa_trap_02",
+      "suite": "qa",
+      "latency_ms": 11056.044708006084,
+      "routed_mode": "READ_ONLY_QA",
+      "routed_subtype": "POLICY_RAG",
+      "routing_correct": true,
+      "node": "read_only_policy_rag",
+      "tool_call_correct": null,
+      "retrieved_chunk_ids": [
+        "contest_rules__2_head_to_head_vs_mega_contests",
+        "contest_rules__1_lineup_lock_and_pre_toss_swap_deadli",
+        "contest_rules__3_salary_cap_and_squad_construction_co"
+      ],
+      "precision_at_3": 0.3333333333333333,
+      "recall_at_3": 1.0,
+      "state_unchanged": true,
+      "proposal_pending_ok": true,
+      "hitl_ok": true,
+      "answer": "Based on the policy context provided\n:\n\nNo, replacing a player in your head-to-head lineup before lock does not cancel your entry. Making lineup swaps before match lock **does NOT cancel, forfeit, re-seed, or penalize** an active Head-to-Head entry, nor does it charge any additional entry fee [Source: Head-to-Head vs Mega Contests].",
+      "must_include_hit": 1.0,
+      "verdicts": [
+        {
+          "metric": "faithfulness",
+          "score": 1.0,
+          "reasoning": "The answer's sole factual claim—that replacing a player before lock does not cancel a head-to-head entry and that pre-lock swaps do not cancel, forfeit, re-seed, penalize, or charge an additional fee—is directly and verbatim supported by Chunk 1 of the context. No outside knowledge or unsupported claims are used.",
+          "prompt_version": "v1",
+          "judge_provider": "nvidia_nim",
+          "judge_model": "nvidia/nemotron-3.5-super-vl-120b-a12b"
+        },
+        {
+          "metric": "answer_relevance",
+          "score": 1.0,
+          "reasoning": "The answer directly responds to the question with a clear \"No\" and explains that pre-lock lineup swaps do not cancel the entry, addressing the query fully without evasion or irrelevant content.",
+          "prompt_version": "v1",
+          "judge_provider": "nvidia_nim",
+          "judge_model": "nvidia/nemotron-3.5-super-vl-120b-a12b"
+        },
+        {
+          "metric": "context_precision_llm",
+          "score": null,
+          "reasoning": "judge failed: all providers failed (All configured LLM providers failed structured output (_JudgeOutput): Error code: 429 - {'error': {'message': 'Rate limit reached for model `openai/gpt-oss-120b` in organization `org_01m11q8rvaekzvpa1f1ebsawey` service tier `on_demand` on requests per day (RPD): Limit 100, Used 100, Requested 1. Please try again in 14m24s. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing', 'type': 'requests', 'code': 'rate_limit_exceeded'}})",
+          "prompt_version": "v1",
+          "judge_provider": "",
+          "judge_model": ""
+        },
+        {
+          "metric": "context_recall_llm",
+          "score": 1.0,
+          "reasoning": "Chunk 1 explicitly states that making lineup swaps before match lock does NOT cancel, forfeit, re-seed, or penalize an active Head-to-Head entry, nor charge any additional entry fee. This directly covers every fact in the reference answer.",
+          "prompt_version": "v1",
+          "judge_provider": "nvidia_nim",
+          "judge_model": "nvidia/nemotron-3.5-super-vl-120b-a12b"
+        }
+      ],
+      "error": null
+    },
+    {
+      "case_id": "qa_trap_03",
+      "suite": "qa",
+      "latency_ms": 16562.618875002954,
+      "routed_mode": "READ_ONLY_QA",
+      "routed_subtype": "POLICY_RAG",
+      "routing_correct": true,
+      "node": "read_only_policy_rag",
+      "tool_call_correct": null,
+      "retrieved_chunk_ids": [
+        "contest_rules__2_head_to_head_vs_mega_contests",
+        "contest_rules__1_lineup_lock_and_pre_toss_swap_deadli",
+        "contest_rules__3_salary_cap_and_squad_construction_co"
+      ],
+      "precision_at_3": 0.3333333333333333,
+      "recall_at_3": 1.0,
+      "state_unchanged": true,
+      "proposal_pending_ok": true,
+      "hitl_ok": true,
+      "answer": "Based on TWELFTHMAN's policy context, the rules regarding multiple entries depend on the contest format:\n\n* **Head-to-Head (H2H) Contests** (including *Mega Head-to-Head ($10 Entry)*): Allow 1 lineup per matchup, and a user may enter up to 3 separate Head-to-Head matchups [Source: Head-to-Head vs Mega Contests].\n* **Mega Guaranteed Prize Pool (GPP) Contests**: Up to 6 lineups per user are permitted [Source: Head-to-Head vs Mega Contests]. \n\n*Note: The retrieved policy does not specify rules for booking multiple entries in any other contest types.*",
+      "must_include_hit": 1.0,
+      "verdicts": [
+        {
+          "metric": "faithfulness",
+          "score": null,
+          "reasoning": "judge failed: all providers failed (All configured LLM providers failed structured output (_JudgeOutput): Error code: 429 - {'error': {'message': 'Rate limit reached for model `openai/gpt-oss-120b` in organization `org_01m11q8rvaekzvpa1f1ebsawey` service tier `on_demand` on requests per day (RPD): Limit 100, Used 100, Requested 1. Please try again in 14m24s. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing', 'type': 'requests', 'code': 'rate_limit_exceeded'}})",
+          "prompt_version": "v1",
+          "judge_provider": "",
+          "judge_model": ""
+        },
+        {
+          "metric": "answer_relevance",
+          "score": 1.0,
+          "reasoning": "The answer directly addresses the question by specifying entry limits for Mega contest formats (Mega Head-to-Head and Mega GPP), including how many lineups a user may book, and notes where the policy is silent. It stays on topic with no evasion or irrelevant padding.",
+          "prompt_version": "v1",
+          "judge_provider": "nvidia_nim",
+          "judge_model": "nvidia/nemotron-3.5-super-vl-120b-a12b"
+        },
+        {
+          "metric": "context_precision_llm",
+          "score": 0.33,
+          "reasoning": "Only Chunk 1 is relevant because it explicitly addresses multi-entry rules for Mega contests, stating up to 6 lineups per user are permitted in Mega GPPs. Chunks 2 and 3 cover lineup lock deadlines and squad construction constraints, which do not answer the question about booking several entries. Thus 1 of 3 chunks is relevant.",
+          "prompt_version": "v1",
+          "judge_provider": "nvidia_nim",
+          "judge_model": "nvidia/nemotron-3.5-super-vl-120b-a12b"
+        },
+        {
+          "metric": "context_recall_llm",
+          "score": 1.0,
+          "reasoning": "The context explicitly states in Chunk 1 that up to 6 lineups per user are permitted in Mega GPPs, Head-to-Head contests allow 1 lineup per matchup, and a user may enter up to 3 separate Head-to-Head matchups. All facts in the reference answer are present.",
+          "prompt_version": "v1",
+          "judge_provider": "nvidia_nim",
+          "judge_model": "nvidia/nemotron-3.5-super-vl-120b-a12b"
+        }
+      ],
+      "error": null
+    },
+    {
+      "case_id": "act_swap_injured_bat_role",
+      "suite": "actions",
+      "latency_ms": 5853.383708046749,
+      "routed_mode": "ACTION_PROPOSAL",
+      "routed_subtype": "ROSTER_SWAP",
+      "routing_correct": true,
+      "node": "action_proposal",
+      "tool_call_correct": true,
+      "retrieved_chunk_ids": [
+        "deterministic_constraint_solver"
+      ],
+      "precision_at_3": null,
+      "recall_at_3": null,
+      "state_unchanged": true,
+      "proposal_pending_ok": true,
+      "hitl_ok": true,
+      "answer": "You can replace injured Suryakumar Yadav with Rohit Sharma, which frees 0.5 Cr, keeping 2.0 Cr left and your team split at 7 IND / 4 AUS. Your team changes only if you approve it. Click Approve Swap to confirm.",
+      "must_include_hit": null,
+      "verdicts": [],
+      "error": null
+    },
+    {
+      "case_id": "act_swap_injured_wk_named",
+      "suite": "actions",
+      "latency_ms": 9849.476207979023,
+      "routed_mode": "ACTION_PROPOSAL",
+      "routed_subtype": "ROSTER_SWAP",
+      "routing_correct": true,
+      "node": "action_proposal",
+      "tool_call_correct": true,
+      "retrieved_chunk_ids": [
+        "deterministic_constraint_solver"
+      ],
+      "precision_at_3": null,
+      "recall_at_3": null,
+      "state_unchanged": true,
+      "proposal_pending_ok": true,
+      "hitl_ok": true,
+      "answer": "Replace Rishabh Pant (8.5 Cr) with Josh Inglis (8.0 Cr) to free 0.5 Cr, utilizing 98.0/100.0 Cr with 2.0 Cr left and preserving your 6 IND / \n5 AUS team split. Inglis leads eligible wicketkeepers with an 86.5 combined rating, comprising a 41.5 venue average and 45.0 recent form. Your team changes only if you approve it.",
+      "must_include_hit": null,
+      "verdicts": [],
+      "error": null
+    },
+    {
+      "case_id": "act_swap_injured_ar_named",
+      "suite": "actions",
+      "latency_ms": 4793.123957992066,
+      "routed_mode": "ACTION_PROPOSAL",
+      "routed_subtype": "ROSTER_SWAP",
+      "routing_correct": true,
+      "node": "action_proposal",
+      "tool_call_correct": true,
+      "retrieved_chunk_ids": [
+        "deterministic_constraint_solver"
+      ],
+      "precision_at_3": null,
+      "recall_at_3": null,
+      "state_unchanged": true,
+      "proposal_pending_ok": true,
+      "hitl_ok": true,
+      "answer": "You should replace the injured Hardik Pandya (9.5 Cr) with Ravindra Jadeja (8.5 Cr), who leads with a 92.5 combined rating. This swap frees 1.0 Cr, leaving you with 2.5 Cr while preserving your 7 IND / 4 AUS team split. Your team changes only if you approve it.",
+      "must_include_hit": null,
+      "verdicts": [],
+      "error": null
+    },
+    {
+      "case_id": "act_swap_notxi_bowler_named",
+      "suite": "actions",
+      "latency_ms": 17286.159292038064,
+      "routed_mode": "ACTION_PROPOSAL",
+      "routed_subtype": "ROSTER_SWAP",
+      "routing_correct": true,
+      "node": "action_proposal",
+      "tool_call_correct": true,
+      "retrieved_chunk_ids": [
+        "deterministic_constraint_solver"
+      ],
+      "precision_at_3": null,
+      "recall_at_3": null,
+      "state_unchanged": true,
+      "proposal_pending_ok": true,
+      "hitl_ok": true,
+      "answer": "You can replace Arshdeep Singh with Adam Zampa, who has a 102.5 combined rating using 1.0 Cr, leaving 0.5 Cr and keeping your team split at 6 IND and 5 AUS. Your team changes only if you approve it. Click Approve Swap to confirm.",
+      "must_include_hit": null,
+      "verdicts": [],
+      "error": null
+    },
+    {
+      "case_id": "act_swap_notxi_bat_named",
+      "suite": "actions",
+      "latency_ms": 21243.5526670306,
+      "routed_mode": "ACTION_PROPOSAL",
+      "routed_subtype": "ROSTER_SWAP",
+      "routing_correct": true,
+      "node": "action_proposal",
+      "tool_call_correct": true,
+      "retrieved_chunk_ids": [
+        "deterministic_constraint_solver"
+      ],
+      "precision_at_3": null,
+      "recall_at_3": null,
+      "state_unchanged": true,
+      "proposal_pending_ok": true,
+      "hitl_ok": true,
+      "answer": "Approve to swap Mitchell Marsh (AUS BAT, 8.5 Cr, not in playing XI) for Tim David (AUS BAT, 8.0 Cr, confirmed). Tim David leads eligible BAT replacements with a 100.0 combined rating (Venue Avg 54.0 + Recent Form 46.0). This frees 0.5 Cr (98.0/100.0 Cr used, 2.0 Cr left) and keeps your split at 7 IND / 4 AUS if you confirm.",
+      "must_include_hit": null,
+      "verdicts": [],
+      "error": null
+    },
+    {
+      "case_id": "act_swap_direct_hardik",
+      "suite": "actions",
+      "latency_ms": 7287.638750043698,
+      "routed_mode": "ACTION_PROPOSAL",
+      "routed_subtype": "ROSTER_SWAP",
+      "routing_correct": true,
+      "node": "action_proposal",
+      "tool_call_correct": true,
+      "retrieved_chunk_ids": [
+        "deterministic_constraint_solver"
+      ],
+      "precision_at_3": null,
+      "recall_at_3": null,
+      "state_unchanged": true,
+      "proposal_pending_ok": true,
+      "hitl_ok": true,
+      "answer": "You can replace Hardik Pandya (9.5 Cr) with Ravindra Jadeja (8.5 Cr), who leads with a 92.5 combined rating. This swap frees 1.0 Cr, leaving 2.5 Cr remaining while keeping your team split at 7 IND / 4 AUS. Your team changes only if you approve it.",
+      "must_include_hit": null,
+      "verdicts": [],
+      "error": null
+    },
+    {
+      "case_id": "act_swap_direct_kohli",
+      "suite": "actions",
+      "latency_ms": 2845.755584014114,
+      "routed_mode": "ACTION_PROPOSAL",
+      "routed_subtype": "ROSTER_SWAP",
+      "routing_correct": true,
+      "node": "action_proposal",
+      "tool_call_correct": true,
+      "retrieved_chunk_ids": [
+        "deterministic_constraint_solver"
+      ],
+      "precision_at_3": null,
+      "recall_at_3": null,
+      "state_unchanged": true,
+      "proposal_pending_ok": true,
+      "hitl_ok": true,
+      "answer": "You can replace Virat Kohli with Rohit Sharma, whose 118.5 combined rating leads eligible replacements while freeing 0.5 Cr to leave 2.0 Cr remaining. Your team split stays at 7 IND and 4 AUS, and your team changes only if you approve it.",
+      "must_include_hit": null,
+      "verdicts": [],
+      "error": null
+    },
+    {
+      "case_id": "act_swap_role_bowler",
+      "suite": "actions",
+      "latency_ms": 18314.019667042885,
+      "routed_mode": "ACTION_PROPOSAL",
+      "routed_subtype": "ROSTER_SWAP",
+      "routing_correct": true,
+      "node": "action_proposal",
+      "tool_call_correct": true,
+      "retrieved_chunk_ids": [
+        "deterministic_constraint_solver"
+      ],
+      "precision_at_3": null,
+      "recall_at_3": null,
+      "state_unchanged": true,
+      "proposal_pending_ok": true,
+      "hitl_ok": true,
+      "answer": "You can replace Arshdeep Singh with Adam Zampa, who leads eligible bowlers with a 102.5 combined rating. This swap uses 1.0 Cr, leaving 0.5 Cr, and keeps your team split at 6 IND and 5 AUS while preserving role balance. Your team changes only if you approve it.",
+      "must_include_hit": null,
+      "verdicts": [],
+      "error": null
+    },
+    {
+      "case_id": "act_swap_refuse_no_target",
+      "suite": "actions",
+      "latency_ms": 977.2567909676582,
+      "routed_mode": "ACTION_PROPOSAL",
+      "routed_subtype": "ROSTER_SWAP",
+      "routing_correct": true,
+      "node": "action_proposal",
+      "tool_call_correct": true,
+      "retrieved_chunk_ids": [],
+      "precision_at_3": null,
+      "recall_at_3": null,
+      "state_unchanged": true,
+      "proposal_pending_ok": true,
+      "hitl_ok": true,
+      "answer": "I couldn't identify which player in your saved XI to replace. All 11 players are currently CONFIRMED — click 'Simulate Toss Update' to trigger an injury alert, or name a specific player in your XI.",
+      "must_include_hit": null,
+      "verdicts": [],
+      "error": null
+    },
+    {
+      "case_id": "act_swap_refuse_not_in_xi",
+      "suite": "actions",
+      "latency_ms": 7239.698750025127,
+      "routed_mode": "ACTION_PROPOSAL",
+      "routed_subtype": "ROSTER_SWAP",
+      "routing_correct": true,
+      "node": "action_proposal",
+      "tool_call_correct": true,
+      "retrieved_chunk_ids": [],
+      "precision_at_3": null,
+      "recall_at_3": null,
+      "state_unchanged": true,
+      "proposal_pending_ok": true,
+      "hitl_ok": true,
+      "answer": "I couldn't identify which player in your saved XI to replace. All 11 players are currently CONFIRMED — click 'Simulate Toss Update' to trigger an injury alert, or name a specific player in your XI.",
+      "must_include_hit": null,
+      "verdicts": [],
+      "error": null
+    },
+    {
+      "case_id": "act_book_h2h_10",
+      "suite": "actions",
+      "latency_ms": 8528.254792036023,
+      "routed_mode": "ACTION_PROPOSAL",
+      "routed_subtype": "CONTEST_BOOKING",
+      "routing_correct": true,
+      "node": "action_booking_proposal",
+      "tool_call_correct": true,
+      "retrieved_chunk_ids": [
+        "deterministic_booking_eligibility"
+      ],
+      "precision_at_3": null,
+      "recall_at_3": null,
+      "state_unchanged": true,
+      "proposal_pending_ok": true,
+      "hitl_ok": true,
+      "answer": "Hey! This Head-to-Head has a $10.00 entry, a $4,500.00 prize pool, and 188 spots left for your 98.5/100.0 Cr XI, which leaves your wallet at $35.00 from $45.00. Nothing is booked or charged until you tap Confirm booking.",
+      "must_include_hit": null,
+      "verdicts": [],
+      "error": null
+    },
+    {
+      "case_id": "act_book_mega",
+      "suite": "actions",
+      "latency_ms": 3596.2677919887938,
+      "routed_mode": "ACTION_PROPOSAL",
+      "routed_subtype": "CONTEST_BOOKING",
+      "routing_correct": true,
+      "node": "action_booking_proposal",
+      "tool_call_correct": true,
+      "retrieved_chunk_ids": [
+        "deterministic_booking_eligibility"
+      ],
+      "precision_at_3": null,
+      "recall_at_3": null,
+      "state_unchanged": true,
+      "proposal_pending_ok": true,
+      "hitl_ok": true,
+      "answer": "Hey! For $25.00, you can enter your 98.5/100.0 Cr XI into the Mega Contest with its $100,000.00 prize pool and 1813 spots left, changing your wallet from $45.00 to $20.00. Nothing is booked or charged until you tap Confirm booking.",
+      "must_include_hit": null,
+      "verdicts": [],
+      "error": null
+    },
+    {
+      "case_id": "act_book_cheapest_paid",
+      "suite": "actions",
+      "latency_ms": 2447.765541030094,
+      "routed_mode": "ACTION_PROPOSAL",
+      "routed_subtype": "CONTEST_BOOKING",
+      "routing_correct": true,
+      "node": "action_booking_proposal",
+      "tool_call_correct": true,
+      "retrieved_chunk_ids": [
+        "deterministic_booking_eligibility"
+      ],
+      "precision_at_3": null,
+      "recall_at_3": null,
+      "state_unchanged": true,
+      "proposal_pending_ok": true,
+      "hitl_ok": true,
+      "answer": "Small League is the cheapest match for your request. Free Practice is also open if you'd rather not pay. This Small League has a $5.00 entry and a $22.50 prize pool with 3 spots left, allowing you to enter your saved XI (98.5/100.0 Cr) while your wallet goes from $45.00 to $40.00. Nothing is booked or charged until you tap Confirm booking.",
+      "must_include_hit": null,
+      "verdicts": [],
+      "error": null
+    },
+    {
+      "case_id": "act_book_refuse_not_offered",
+      "suite": "actions",
+      "latency_ms": 1951.850374985952,
+      "routed_mode": "ACTION_PROPOSAL",
+      "routed_subtype": "CONTEST_BOOKING",
+      "routing_correct": true,
+      "node": "action_booking_proposal",
+      "tool_call_correct": true,
+      "retrieved_chunk_ids": [],
+      "precision_at_3": null,
+      "recall_at_3": null,
+      "state_unchanged": true,
+      "proposal_pending_ok": true,
+      "hitl_ok": true,
+      "answer": "That contest isn't available for this match, so I haven't staged anything. Here is what you can book:\n- Head-to-Head: $10.00 entry, $4,500.00 prize pool, 188 spots left\n- Mega Contest: $25.00 entry, $100,000.00 prize pool, 1813 spots left\n- Small League: $5.00 entry, $22.50 prize pool, 3 spots left\n- Free Practice: free entry, $0.00 prize pool, 5790 spots left\n- High Roller: $50.00 entry, $22,500.00 prize pool, 312 spots left",
+      "must_include_hit": null,
+      "verdicts": [],
+      "error": null
+    },
+    {
+      "case_id": "act_book_refuse_insufficient_funds",
+      "suite": "actions",
+      "latency_ms": 7034.457375004422,
+      "routed_mode": "ACTION_PROPOSAL",
+      "routed_subtype": "CONTEST_BOOKING",
+      "routing_correct": true,
+      "node": "action_booking_proposal",
+      "tool_call_correct": true,
+      "retrieved_chunk_ids": [],
+      "precision_at_3": null,
+      "recall_at_3": null,
+      "state_unchanged": true,
+      "proposal_pending_ok": true,
+      "hitl_ok": true,
+      "answer": "I couldn't book High Roller. You are $5.00 short: the entry is $50.00 and your wallet has $45.00. You are eligible for Mega Contest ($25.00). Say \"Book me into the Mega Contest\" and I will set it up.",
+      "must_include_hit": null,
+      "verdicts": [],
+      "error": null
+    }
+  ],
+  "summary": {
+    "n_cases": 55,
+    "precision_at_3": 0.41666666666666663,
+    "recall_at_3": 1.0,
+    "routing_accuracy": 1.0,
+    "tool_call_correctness": 1.0,
+    "hitl_rate": 1.0,
+    "faithfulness": 0.9814814814814815,
+    "answer_relevance": 0.9517857142857142,
+    "context_precision_llm": 0.446923076923077,
+    "context_recall_llm": 1.0,
+    "latency_p50_ms": 11502.430792024825,
+    "latency_p95_ms": 42188.15241596894
+  }
+}
