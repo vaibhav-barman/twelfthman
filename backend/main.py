@@ -327,12 +327,14 @@ def create_app(
                 return _get_graph().run_chat(
                     message=payload.message,
                     user_id=payload.user_id,
+                    session_id=payload.session_id,
                 )
             except KeyError as exc:
                 raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     @api.post("/reset", response_model=AppStateResponse)
     def reset_demo() -> AppStateResponse:
+        _get_graph().clear_memory()
         return eng.reset_state()
 
     @api.get("/metrics", response_model=MetricsResponse)
