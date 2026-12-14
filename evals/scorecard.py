@@ -12,6 +12,7 @@ ROWS: list[tuple[str, str, str]] = [
     ("routing_accuracy", "routing_accuracy", "pct"),
     ("tool_call_correctness", "tool_call_correctness", "pct"),
     ("hitl_rate", "hitl_rate", "pct"),
+    ("evidence_rate", "evidence_rate", "pct"),
     ("faithfulness", "faithfulness", "pct"),
     ("answer_relevance", "answer_relevance", "pct"),
     ("context_precision_llm", "context_precision_llm", "pct"),
