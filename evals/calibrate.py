@@ -12,7 +12,7 @@ from typing import Any
 from evals.schema import CalibrationCase, load_jsonl
 
 DEFAULT_PATH = Path(__file__).parent / "datasets" / "judge_calibration.jsonl"
-LABELS_SIGNED_OFF = False
+LABELS_SIGNED_OFF = True  # labels approved by the project owner on 2026-12-14
 METRICS = ("faithfulness", "answer_relevance")
 
 
