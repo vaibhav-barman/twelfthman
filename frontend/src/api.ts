@@ -5,6 +5,7 @@ import type {
   ChatResponse,
   ContestListResponse,
   LlmHealthResponse,
+  MetricsResponse,
   TossEventResponse,
 } from './types'
 
@@ -68,6 +69,10 @@ function post<T>(path: string, body?: unknown): Promise<T> {
     method: 'POST',
     body: body === undefined ? undefined : JSON.stringify(body),
   })
+}
+
+export function fetchMetrics(): Promise<MetricsResponse> {
+  return request<MetricsResponse>('/api/v1/metrics')
 }
 
 export const api = {
