@@ -80,3 +80,25 @@ Notes:
 - The repeat pass asks every QA question a second time with no state change in between. Every repeat was served from the semantic cache (100%), with zero new LLM calls; the remaining 2.2 s p50 is question embedding plus the router call that runs before the cache lookup (the cache sits after the router so an action request can never get a cached answer).
 - Cost uses the per-model estimates in `backend/pricing.json` (marked as estimates), so treat dollar figures as order-of-magnitude.
 - 19 null verdicts (13 context precision, 4 faithfulness, 2 answer relevance): the judge ran out of Groq's 100 requests/day partway through and NIM timed out on some calls. Null verdicts are excluded from the means, not counted as zero.
+
+## WS3: Agent depth (resilience, evidence-backed swaps, captain picks, memory, streaming)
+
+Offline run (`python -m evals.run --mode offline`, no keys). The set gained 5 multi-turn cases (60 cases instead of 55) and a new metric: evidence present on every proposal.
+
+| metric | WS2 offline (55 cases) | WS3 offline (60 cases) | delta |
+|---|---:|---:|---:|
+| retrieval precision@3 | 36.9% | 36.7% | −0.2 pp |
+| retrieval recall@3 | 92.9% | 93.3% | +0.4 pp |
+| routing accuracy | 87.3% | 88.3% | +1.0 pp |
+| tool-call correctness | 93.3% | 93.8% | +0.5 pp |
+| **HITL rate** | **100.0%** | **100.0%** | ±0.0 pp |
+| evidence on every proposal | n/a | 100.0% | new |
+| latency p50 / p95 | 15 / 27 ms | 12 / 21 ms | |
+
+File: `evals/results/20261214T172555Z-offline.json`.
+
+Notes:
+
+- The small precision and recall moves come from the 5 new multi-turn cases, not from a change in retrieval.
+- A first live run showed LLM calls per case rising from 4.64 to 8.72 and p50 latency from 9.4 s to 16.9 s. The cause: a 429 was retried on the same provider before failing over, and circuit-breaker skips were counted as calls. Fixed in `llm_factory.py` (immediate failover on 429 when a later provider exists; skips are not calls) and pinned by `test_llm_call_budget.py`. Quality in that run held: HITL 100%, evidence 100%, tool-call 100%, faithfulness 100%.
+- The post-fix live numbers are recorded in the WS6 final scorecard.
