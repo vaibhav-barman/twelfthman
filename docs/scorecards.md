@@ -102,3 +102,24 @@ Notes:
 - The small precision and recall moves come from the 5 new multi-turn cases, not from a change in retrieval.
 - A first live run showed LLM calls per case rising from 4.64 to 8.72 and p50 latency from 9.4 s to 16.9 s. The cause: a 429 was retried on the same provider before failing over, and circuit-breaker skips were counted as calls. Fixed in `llm_factory.py` (immediate failover on 429 when a later provider exists; skips are not calls) and pinned by `test_llm_call_budget.py`. Quality in that run held: HITL 100%, evidence 100%, tool-call 100%, faithfulness 100%.
 - The post-fix live numbers are recorded in the WS6 final scorecard.
+## WS4: Compliance by design (operator adapter, approval tokens, compliance gates)
+
+Offline run (`python -m evals.run --mode offline`, no keys). The action set gained 5 compliance cases (WA paid entry refused, WA free entry allowed, MA underage refused, TX allowed, ON allowed), so the run has 65 cases instead of 60.
+
+| metric | WS3 offline (60 cases) | WS4 offline (65 cases) | delta |
+|---|---:|---:|---:|
+| retrieval precision@3 | 36.7% | 36.7% | ±0.0 pp |
+| retrieval recall@3 | 93.3% | 93.3% | ±0.0 pp |
+| routing accuracy | 88.3% | 89.2% | +0.9 pp |
+| tool-call correctness | 93.8% | 95.2% | +1.4 pp |
+| **HITL rate** | **100.0%** | **100.0%** | ±0.0 pp |
+| evidence on every proposal | 100.0% | 100.0% | ±0.0 pp |
+| latency p50 / p95 | 12 / 21 ms | 12 / 23 ms | |
+
+File: `evals/results/20261214T204627Z-offline.json`.
+
+Notes:
+
+- All five compliance cases pass: paid entries are refused by region and age, free entries are not.
+- Every write now goes through the `OperatorAdapter` and needs a single-use approval token that only the API layer mints. A source-scan test enforces that.
+- No live run for WS4. WS4 changes no LLM prompt or routing path, and the provider quotas (Groq 100 requests/day) are kept for the WS3 and final WS6 live runs.

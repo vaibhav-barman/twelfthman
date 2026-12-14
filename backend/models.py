@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from enum import Enum
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 
 from pydantic import BaseModel, Field, computed_field
@@ -61,6 +61,8 @@ class BookingErrorCode(str, Enum):
     CONTEST_NOT_FOUND = "CONTEST_NOT_FOUND"
     KYC_REQUIRED = "KYC_REQUIRED"
     STATE_RESTRICTED = "STATE_RESTRICTED"
+    UNDERAGE = "UNDERAGE"
+    REGION_NOT_ALLOWED = "REGION_NOT_ALLOWED"
     INSUFFICIENT_FUNDS = "INSUFFICIENT_FUNDS"
     CONTEST_FULL = "CONTEST_FULL"
     CONTEST_LOCKED = "CONTEST_LOCKED"
@@ -109,6 +111,17 @@ class UserProfile(BaseModel):
     wallet_balance: float = Field(ge=0)
     active_contest: str
     contest_entry_fee: float = Field(ge=0)
+    date_of_birth: date | None = None
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def age(self) -> int | None:
+        """Whole years as of today; None when no date of birth is on file."""
+        if self.date_of_birth is None:
+            return None
+        today = date.today()
+        dob = self.date_of_birth
+        return today.year - dob.year - ((today.month, today.day) < (dob.month, dob.day))
 
 
 class PitchReport(BaseModel):
@@ -301,6 +314,58 @@ class BookingResult(BaseModel):
     confirmation_message: str | None = None
     entry: ContestEntry | None = None
     wallet_balance: float | None = None
+
+
+# --- Compliance and operator (WS4) ---
+
+
+class ApprovalToken(BaseModel):
+    """Single-use proof of human approval; minted only by the API handlers."""
+
+    token: str
+    action: Literal["swap", "booking", "captain"]
+    user_id: str
+    proposal_id: str
+    expires_at: datetime
+
+
+class OperatorReceipt(BaseModel):
+    receipt_id: str
+    operator: str = "mock"
+    action: Literal["swap", "booking", "captain"]
+    user_id: str
+    status: Literal["accepted", "rejected"]
+    message: str
+    created_at: datetime
+
+
+class RegionRule(BaseModel):
+    code: str
+    name: str
+    min_age: int
+    paid_contests_allowed: bool
+    notes: str = ""
+
+
+class HelpLink(BaseModel):
+    label: str
+    url: str
+
+
+class ResponsibleGamingInfo(BaseModel):
+    helpline_label: str
+    helpline_url: str
+    links: list[HelpLink] = Field(default_factory=list)
+    age_notice: str
+
+
+class ComplianceConfigResponse(BaseModel):
+    mode: Literal["denylist", "allowlist"]
+    default_min_age: int
+    regions: list[RegionRule]
+    responsible_gaming: ResponsibleGamingInfo
+    disclaimer: str
+    synthetic: bool = True
 
 
 # --- Structured LLM Outputs ---

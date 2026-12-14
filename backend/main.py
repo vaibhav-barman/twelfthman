@@ -5,6 +5,7 @@ Exposes:
   - GET  /api/v1/contests       : Contest catalogue, user entries, and wallet balance
   - POST /api/v1/confirm-booking: Human-in-the-Loop confirmation; the only way to enter a contest
   - POST /api/v1/cancel-booking : Discard the pending booking
+  - GET  /api/v1/compliance/config : Region/age rules and responsible-gaming info
   - POST /api/v1/webhooks/toss  : Real toss webhook entry point (triggers Path B)
   - POST /api/v1/simulate-toss  : Simulates star batter injury via the same webhook handler
   - POST /api/v1/approve-swap   : Human-in-the-Loop confirmation executing apply_roster_swap
@@ -28,6 +29,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from backend.agent_graph import TwelfthmanAgentGraph, get_agent_graph
+from backend.approvals import ApprovalError, mint_approval
+from backend.compliance import compliance_config_response
 from backend.config import PROJECT_ROOT, get_settings
 from backend.fantasy_engine import FantasyEngine, engine as default_engine
 from backend.llm_factory import LLMFactory, get_llm_factory
@@ -39,6 +42,7 @@ from backend.models import (
     BookingErrorCode,
     BookingResult,
     CancelBookingRequest,
+    ComplianceConfigResponse,
     ChatRequest,
     ChatResponse,
     ConfirmBookingRequest,
@@ -255,7 +259,16 @@ def create_app(
             out_id = pending.out_player.id
             in_id = pending.in_player.id
 
-        result = eng.apply_roster_swap(req.user_id, out_id, in_id)
+        try:
+            approval = mint_approval(
+                "swap", req.user_id, eng.swap_proposal_id(out_id, in_id)
+            )
+            result = eng.apply_roster_swap(req.user_id, out_id, in_id, approval=approval)
+        except ApprovalError as exc:
+            raise HTTPException(
+                status_code=403,
+                detail={"error_code": "APPROVAL_REJECTED", "message": str(exc)},
+            ) from exc
         if not result.success:
             raise HTTPException(
                 status_code=400,
@@ -311,8 +324,21 @@ def create_app(
 
     @api.post("/confirm-booking", response_model=BookingActionResponse)
     def confirm_booking(payload: ConfirmBookingRequest) -> BookingActionResponse:
-        result = eng.confirm_booking(payload.user_id, payload.proposal_id)
+        try:
+            approval = mint_approval("booking", payload.user_id, payload.proposal_id)
+            result = eng.confirm_booking(
+                payload.user_id, payload.proposal_id, approval=approval
+            )
+        except ApprovalError as exc:
+            raise HTTPException(
+                status_code=403,
+                detail={"error_code": "APPROVAL_REJECTED", "message": str(exc)},
+            ) from exc
         return _booking_response(payload.user_id, result)
+
+    @api.get("/compliance/config", response_model=ComplianceConfigResponse)
+    def compliance_config() -> ComplianceConfigResponse:
+        return compliance_config_response()
 
     @api.post("/cancel-booking", response_model=BookingActionResponse)
     def cancel_booking(

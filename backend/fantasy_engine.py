@@ -18,8 +18,14 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal
 
+from backend.approvals import ApprovalError  # noqa: F401  (re-exported for callers)
+from backend.compliance import ComplianceResult, check_age, check_region, get_compliance
 from backend.config import get_settings
+from backend.data.synthetic import SyntheticJsonRepository
+from backend.operator.adapter import OperatorAdapter
+from backend.operator.mock import MockOperator
 from backend.models import (
+    ApprovalToken,
     AppStateResponse,
     BookingErrorCode,
     BookingProposal,
@@ -62,8 +68,9 @@ ROLE_ORDER: list[PlayerRole] = [
 ]
 
 
-# Paid contests are disabled here (see policies/us_state_compliance.md; Ontario is paused).
-RESTRICTED_STATES: frozenset[str] = frozenset({"WA", "ID", "MT", "NV", "ON"})
+# Region and age rules live in backend/compliance.json (see backend/compliance.py).
+# Kept as a derived alias of the configured denylist for existing importers.
+RESTRICTED_STATES: frozenset[str] = frozenset(get_compliance()._denylist)
 
 
 @dataclass
@@ -123,18 +130,25 @@ def _to_view(player: Player) -> RosterPlayerView:
 class FantasyEngine:
     """In-memory deterministic fantasy cricket rules engine with pristine reset."""
 
-    def __init__(self, data_path: Path | None = None) -> None:
-        self._data_path = data_path or get_settings().data_file_path
-        with self._data_path.open("r", encoding="utf-8") as fh:
-            self._pristine_raw: dict = json.load(fh)
+    def __init__(
+        self,
+        data_path: Path | None = None,
+        repository: SyntheticJsonRepository | None = None,
+        operator: OperatorAdapter | None = None,
+    ) -> None:
+        # Players, match, user, roster and captains persist through the repository; the engine
+        # keeps a working copy hydrated from it. Contests, wallet and entries live in the
+        # operator, which is the only thing that writes them and needs an approval token.
+        self._repo = repository if repository is not None else SyntheticJsonRepository(data_path)
+        self._operator: OperatorAdapter = (
+            operator if operator is not None else MockOperator(self._repo.raw_snapshot)
+        )
         self._user: UserProfile
         self._match: MatchInfo
         self._players: dict[str, Player]
         self._saved_roster_ids: list[str]
         self._default_simulate_player_id: str
         self._pending_proposal: SwapProposal | None = None
-        self._contests: dict[str, Contest]
-        self._entries: list[ContestEntry]
         self._pending_booking: BookingProposal | None = None
         # API handlers run in a threadpool: booking writes must be check-then-act atomic.
         self._booking_lock = threading.RLock()
@@ -154,22 +168,20 @@ class FantasyEngine:
 
     def reset_state(self) -> AppStateResponse:
         """Restore pristine in-memory state from mock_data.json."""
-        snapshot = copy.deepcopy(self._pristine_raw)
-        self._user = UserProfile.model_validate(snapshot["user"])
-        self._match = MatchInfo.model_validate(snapshot["match"])
-        self._players = {
-            p["id"]: Player.model_validate(p) for p in snapshot["players"]
-        }
-        self._saved_roster_ids = list(snapshot["saved_roster_ids"])
+        self._repo.reset()
+        self._operator.reset()
+        snapshot = self._repo.raw_snapshot
+        user = self._repo.get_user(snapshot["user"]["id"])
+        assert user is not None
+        self._user = user
+        self._match = self._repo.get_match()
+        self._players = {p.id: p for p in self._repo.get_players()}
+        self._saved_roster_ids = self._repo.get_saved_roster_ids(user.id)
         self._default_simulate_player_id = snapshot.get(
             "default_simulate_toss_player_id", "ind_bat_1"
         )
         self._pending_proposal = None
         with self._booking_lock:
-            self._contests = {
-                c["id"]: Contest.model_validate(c) for c in snapshot["contests"]
-            }
-            self._entries = [ContestEntry.model_validate(e) for e in snapshot["entries"]]
             self._pending_booking = None
         self._bump_state_version()
         return self.get_app_state(self._user.id)
@@ -580,13 +592,30 @@ class FantasyEngine:
         self._pending_proposal = proposal
         return proposal
 
+    def swap_proposal_id(self, out_player_id: str, in_player_id: str) -> str:
+        """The id an approval for this swap is bound to."""
+        pending = self._pending_proposal
+        if (
+            pending is not None
+            and pending.out_player.id == out_player_id
+            and pending.in_player.id == in_player_id
+        ):
+            return pending.proposal_id
+        return f"swap:{out_player_id}:{in_player_id}"
+
     def apply_roster_swap(
         self,
         user_id: str,
         out_player_id: str,
         in_player_id: str,
+        *,
+        approval: ApprovalToken,
     ) -> SwapResult:
-        """Re-validate ALL constraints deterministically and execute the swap."""
+        """Re-validate ALL constraints deterministically, then send the swap to the operator.
+
+        The operator verifies `approval` before writing; an ApprovalError propagates and leaves
+        the engine state untouched. The engine never mints tokens.
+        """
         err_code, err_msg, summary = self._evaluate_swap_constraints(
             user_id, out_player_id, in_player_id
         )
@@ -600,6 +629,14 @@ class FantasyEngine:
         out_player = self._players[out_player_id]
         in_player = self._players[in_player_id]
 
+        self._operator.submit_lineup_change(
+            user_id,
+            out_player_id,
+            in_player_id,
+            approval=approval,
+            proposal_id=self.swap_proposal_id(out_player_id, in_player_id),
+        )
+
         # Preserve C/VC badges if captain or vice-captain is swapped out
         if out_player.is_captain:
             out_player.is_captain = False
@@ -610,6 +647,12 @@ class FantasyEngine:
 
         idx = self._saved_roster_ids.index(out_player_id)
         self._saved_roster_ids[idx] = in_player_id
+        self._repo.set_saved_roster_ids(user_id, self._saved_roster_ids)
+        self._repo.set_captain(
+            user_id,
+            next((p.id for p in self._players.values() if p.is_captain), None),
+            next((p.id for p in self._players.values() if p.is_vice_captain), None),
+        )
 
         # Clear/mark pending proposal approved if matching
         if (
@@ -634,7 +677,7 @@ class FantasyEngine:
         )
 
         confirmation = (
-            f"Swap confirmed! Replaced {out_player.name} ({out_player.credits:.1f} Cr) "
+            f"Swap confirmed! Sent to your operator for confirmation. Replaced {out_player.name} ({out_player.credits:.1f} Cr) "
             f"with {in_player.name} ({in_player.credits:.1f} Cr). "
             f"Remaining credits: {updated_roster.remaining_credits:.1f} Cr. "
             f"Your {self._user.active_contest} entry remains active with no penalty."
@@ -662,6 +705,7 @@ class FantasyEngine:
         if player is None:
             raise KeyError(f"Unknown player_id: {player_id}")
 
+        self._repo.update_player_status(player_id, new_status, reason)
         player.playing_xi_status = new_status
         player.injury_note = reason
         self._bump_state_version()
@@ -675,6 +719,7 @@ class FantasyEngine:
             self._match.toss_status = (
                 f"TOSS ALERT: {player.name} ({player.team}) marked {new_status.value}{detail}"
             )
+            self._repo.save_match(self._match)
             self._append_toss_feed(
                 severity=severity,
                 source="Toss Webhook",
@@ -761,15 +806,20 @@ class FantasyEngine:
         return self._pending_booking
 
     def list_contests(self) -> list[Contest]:
-        return [c.model_copy() for c in self._contests.values()]
+        return self._operator.list_contests()
 
     def get_contest(self, contest_id: str) -> Contest | None:
-        contest = self._contests.get(contest_id)
-        return contest.model_copy() if contest else None
+        return next((c for c in self._operator.list_contests() if c.id == contest_id), None)
+
+    def _require_contest(self, contest_id: str) -> Contest:
+        contest = self.get_contest(contest_id)
+        if contest is None:
+            raise KeyError(contest_id)
+        return contest
 
     def list_entries(self, user_id: str = "usr_901") -> list[ContestEntry]:
         self._validate_user(user_id)
-        return [e.model_copy() for e in self._entries]
+        return self._operator.list_entries(user_id)
 
     def resolve_contest(self, text: str) -> ContestResolution:
         """Deterministically match user text to contests by id, name, type, fee or selector."""
@@ -942,7 +992,7 @@ class FantasyEngine:
                     f"User '{user_id}' was not found.",
                 )
             ]
-        contest = self._contests.get(contest_id)
+        contest = self.get_contest(contest_id)
         if contest is None:
             return [
                 check(
@@ -955,8 +1005,10 @@ class FantasyEngine:
             ]
 
         paid = contest.entry_fee > 0
+        region = check_region(user.state, paid=paid)
+        age_gate = check_age(user.age, user.state) if paid else ComplianceResult(True)
         not_needed = "Not required for free contests."
-        entered = sum(1 for e in self._entries if e.contest_id == contest.id)
+        entered = sum(1 for e in self._operator.list_entries(user_id) if e.contest_id == contest.id)
         shortfall = round(contest.entry_fee - user.wallet_balance, 2)
         roster_players = [self._players[pid] for pid in self._saved_roster_ids]
         flagged = [
@@ -979,11 +1031,18 @@ class FantasyEngine:
                 "Full KYC verification is required for paid contests.",
             ),
             check(
-                BookingErrorCode.STATE_RESTRICTED.value,
+                (region.error_code or BookingErrorCode.STATE_RESTRICTED).value,
                 "Location eligible",
-                not paid or user.state not in RESTRICTED_STATES,
+                region.allowed,
                 f"Paid contests are allowed in {user.state}." if paid else not_needed,
-                f"Paid contests are not available in {user.state}.",
+                region.message,
+            ),
+            check(
+                BookingErrorCode.UNDERAGE.value,
+                "Age eligible",
+                age_gate.allowed,
+                "Age requirement met." if paid else not_needed,
+                age_gate.message,
             ),
             check(
                 BookingErrorCode.CONTEST_FULL.value,
@@ -1054,7 +1113,7 @@ class FantasyEngine:
                 return None
 
             user = self._validate_user(user_id)
-            contest = self._contests[contest_id].model_copy()
+            contest = self._require_contest(contest_id)
             roster = self.get_roster_state(user_id)
             wallet_after = round(user.wallet_balance - contest.entry_fee, 2)
             summary = self.build_templated_booking_explanation(
@@ -1077,7 +1136,9 @@ class FantasyEngine:
             self._pending_booking = proposal
             return proposal
 
-    def confirm_booking(self, user_id: str, proposal_id: str) -> BookingResult:
+    def confirm_booking(
+        self, user_id: str, proposal_id: str, *, approval: ApprovalToken
+    ) -> BookingResult:
         """Re-run every check, then debit and enter. The only method that places an entry."""
 
         def refused(code: BookingErrorCode, message: str) -> BookingResult:
@@ -1106,23 +1167,25 @@ class FantasyEngine:
             if failed is not None:
                 return refused(BookingErrorCode(failed.code), failed.detail)
 
-            contest = self._contests[pending.contest.id]
+            contest = self._require_contest(pending.contest.id)
             roster = self.get_roster_state(user_id)
-            entry = ContestEntry(
-                entry_id=f"ent_{uuid.uuid4().hex[:8]}",
-                contest_id=contest.id,
-                contest_name=contest.name,
-                entry_fee=contest.entry_fee,
+            # The operator verifies the approval first; an ApprovalError leaves state untouched.
+            self._operator.place_entry(
+                user_id,
+                contest.id,
+                approval=approval,
+                proposal_id=proposal_id,
                 team_credits_used=roster.total_credits_used,
             )
-            user.wallet_balance = round(user.wallet_balance - contest.entry_fee, 2)
-            contest.spots_filled += 1
-            self._entries.append(entry)
+            entry = self._operator.list_entries(user_id)[-1]
+            user.wallet_balance = self._operator.get_wallet(user_id)
+            self._repo.save_user(user)
             self._pending_booking = None
             self._bump_state_version()
 
             message = (
                 f"Entry confirmed: {contest.name} (${contest.entry_fee:.2f}). "
+                f"Sent to your operator for confirmation: entry recorded by operator (mock). "
                 f"Wallet balance ${user.wallet_balance:.2f}."
             )
             warning = next((c for c in checks if not c.blocking and not c.passed), None)
@@ -1185,6 +1248,7 @@ class FantasyEngine:
             message=message,
         )
         self._match.toss_feed.insert(0, item)
+        self._repo.save_match(self._match)
 
 
 # Module-level singleton used by FastAPI and agent tools

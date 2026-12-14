@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from backend.tests.approval_util import booking_token, swap_token
 from backend.config import get_settings
 from backend.fantasy_engine import CREDIT_CAP, MAX_PER_TEAM, FantasyEngine
 from backend.models import BookingErrorCode, PlayerRole, PlayingXIStatus, SwapErrorCode
@@ -76,7 +77,7 @@ def test_compute_best_replacement_ranks_by_venue_plus_form(
 def test_credit_cap_violation_is_rejected(fresh_engine: FantasyEngine) -> None:
     # Arshdeep Singh (7.5 Cr, IND, BOWL) -> Mitchell Starc (9.5 Cr, AUS, BOWL)
     # 98.5 - 7.5 + 9.5 = 100.5 > 100.0 -> MUST fail CREDIT_CAP_EXCEEDED
-    result = fresh_engine.apply_roster_swap("usr_901", "ind_bowl_2", "aus_bowl_2")
+    result = fresh_engine.apply_roster_swap("usr_901", "ind_bowl_2", "aus_bowl_2", approval=swap_token(fresh_engine, "usr_901", "ind_bowl_2", "aus_bowl_2"))
     assert result.success is False
     assert result.error_code == SwapErrorCode.CREDIT_CAP_EXCEEDED
     # Roster must remain untouched
@@ -87,7 +88,7 @@ def test_max_7_per_team_violation_is_rejected(fresh_engine: FantasyEngine) -> No
     # Roster already has 7 IND, 4 AUS.
     # Swapping AUS batter Mitchell Marsh (8.5) -> IND batter Yashasvi Jaiswal (8.5)
     # keeps credits & roles valid, but would make IND = 8 > 7 -> MUST fail TEAM_LIMIT_EXCEEDED
-    result = fresh_engine.apply_roster_swap("usr_901", "aus_bat_2", "ind_bat_4")
+    result = fresh_engine.apply_roster_swap("usr_901", "aus_bat_2", "ind_bat_4", approval=swap_token(fresh_engine, "usr_901", "aus_bat_2", "ind_bat_4"))
     assert result.success is False
     assert result.error_code == SwapErrorCode.TEAM_LIMIT_EXCEEDED
     assert fresh_engine.get_roster_state("usr_901").team_counts == {"IND": 7, "AUS": 4}
@@ -96,24 +97,24 @@ def test_max_7_per_team_violation_is_rejected(fresh_engine: FantasyEngine) -> No
 def test_role_balance_violation_is_rejected(fresh_engine: FantasyEngine) -> None:
     # Swapping sole WK Rishabh Pant (ind_wk_1, 8.5, IND) for Tim David (aus_bat_3, 8.0, AUS, BAT)
     # drops WK to 0 (min 1) -> MUST fail ROLE_BALANCE_VIOLATION
-    result = fresh_engine.apply_roster_swap("usr_901", "ind_wk_1", "aus_bat_3")
+    result = fresh_engine.apply_roster_swap("usr_901", "ind_wk_1", "aus_bat_3", approval=swap_token(fresh_engine, "usr_901", "ind_wk_1", "aus_bat_3"))
     assert result.success is False
     assert result.error_code == SwapErrorCode.ROLE_BALANCE_VIOLATION
 
     # Swapping a BOWL (count=3, min=3) for a BAT drops BOWL to 2 -> MUST fail ROLE_BALANCE_VIOLATION
-    result2 = fresh_engine.apply_roster_swap("usr_901", "aus_bowl_1", "aus_bat_3")
+    result2 = fresh_engine.apply_roster_swap("usr_901", "aus_bowl_1", "aus_bat_3", approval=swap_token(fresh_engine, "usr_901", "aus_bowl_1", "aus_bat_3"))
     assert result2.success is False
     assert result2.error_code == SwapErrorCode.ROLE_BALANCE_VIOLATION
 
 
 def test_benched_and_duplicate_players_are_rejected(fresh_engine: FantasyEngine) -> None:
     # Jake Fraser-McGurk is BENCHED -> MUST fail IN_PLAYER_NOT_CONFIRMED
-    res_benched = fresh_engine.apply_roster_swap("usr_901", "ind_bat_1", "aus_bat_4")
+    res_benched = fresh_engine.apply_roster_swap("usr_901", "ind_bat_1", "aus_bat_4", approval=swap_token(fresh_engine, "usr_901", "ind_bat_1", "aus_bat_4"))
     assert res_benched.success is False
     assert res_benched.error_code == SwapErrorCode.IN_PLAYER_NOT_CONFIRMED
 
     # Virat Kohli is already in saved XI -> MUST fail IN_PLAYER_ALREADY_IN_ROSTER
-    res_dup = fresh_engine.apply_roster_swap("usr_901", "ind_bat_1", "ind_bat_2")
+    res_dup = fresh_engine.apply_roster_swap("usr_901", "ind_bat_1", "ind_bat_2", approval=swap_token(fresh_engine, "usr_901", "ind_bat_1", "ind_bat_2"))
     assert res_dup.success is False
     assert res_dup.error_code == SwapErrorCode.IN_PLAYER_ALREADY_IN_ROSTER
 
@@ -136,7 +137,12 @@ def test_stage_proposal_does_not_mutate_roster_until_apply(
 
     # Now explicitly apply the swap
     swap_res = fresh_engine.apply_roster_swap(
-        "usr_901", proposal.out_player.id, proposal.in_player.id
+        "usr_901",
+        proposal.out_player.id,
+        proposal.in_player.id,
+        approval=swap_token(
+            fresh_engine, "usr_901", proposal.out_player.id, proposal.in_player.id
+        ),
     )
     assert swap_res.success is True
     assert swap_res.updated_roster is not None
@@ -237,7 +243,7 @@ def test_confirm_booking_debits_wallet_and_records_entry(fresh_engine: FantasyEn
     assert proposal is not None
     filled_before = fresh_engine.get_contest("ct_h2h_10").spots_filled
 
-    result = fresh_engine.confirm_booking("usr_901", proposal.proposal_id)
+    result = fresh_engine.confirm_booking("usr_901", proposal.proposal_id, approval=booking_token("usr_901", proposal.proposal_id))
 
     assert result.success is True
     assert result.wallet_balance == 35.0
@@ -257,7 +263,7 @@ def test_returned_contests_and_entries_are_snapshots(fresh_engine: FantasyEngine
     proposal = fresh_engine.stage_booking_proposal("usr_901", "ct_h2h_10")
     assert proposal is not None
     filled = proposal.contest.spots_filled
-    fresh_engine.confirm_booking("usr_901", proposal.proposal_id)
+    fresh_engine.confirm_booking("usr_901", proposal.proposal_id, approval=booking_token("usr_901", proposal.proposal_id))
 
     assert proposal.contest.spots_filled == filled
     assert len(before.entries) == 1
@@ -268,9 +274,9 @@ def test_returned_contests_and_entries_are_snapshots(fresh_engine: FantasyEngine
 def test_double_confirm_does_not_double_debit(fresh_engine: FantasyEngine) -> None:
     proposal = fresh_engine.stage_booking_proposal("usr_901", "ct_h2h_10")
     assert proposal is not None
-    assert fresh_engine.confirm_booking("usr_901", proposal.proposal_id).success
+    assert fresh_engine.confirm_booking("usr_901", proposal.proposal_id, approval=booking_token("usr_901", proposal.proposal_id)).success
 
-    second = fresh_engine.confirm_booking("usr_901", proposal.proposal_id)
+    second = fresh_engine.confirm_booking("usr_901", proposal.proposal_id, approval=booking_token("usr_901", proposal.proposal_id))
 
     assert second.success is False
     assert second.error_code == BookingErrorCode.NO_PENDING_BOOKING
@@ -294,7 +300,7 @@ def test_concurrent_confirms_place_exactly_one_entry(
     with ThreadPoolExecutor(max_workers=4) as pool:
         results = list(
             pool.map(
-                lambda _: fresh_engine.confirm_booking("usr_901", proposal.proposal_id),
+                lambda _: fresh_engine.confirm_booking("usr_901", proposal.proposal_id, approval=booking_token("usr_901", proposal.proposal_id)),
                 range(4),
             )
         )
@@ -306,14 +312,14 @@ def test_concurrent_confirms_place_exactly_one_entry(
 
 def test_confirm_requires_the_matching_proposal_id(fresh_engine: FantasyEngine) -> None:
     before = _snapshot(fresh_engine)
-    none_staged = fresh_engine.confirm_booking("usr_901", "book_anything")
+    none_staged = fresh_engine.confirm_booking("usr_901", "book_anything", approval=booking_token("usr_901", "book_anything"))
     assert none_staged.error_code == BookingErrorCode.NO_PENDING_BOOKING
 
     first = fresh_engine.stage_booking_proposal("usr_901", "ct_h2h_10")
     second = fresh_engine.stage_booking_proposal("usr_901", "ct_mega_25")
     assert first is not None and second is not None
 
-    stale = fresh_engine.confirm_booking("usr_901", first.proposal_id)
+    stale = fresh_engine.confirm_booking("usr_901", first.proposal_id, approval=booking_token("usr_901", first.proposal_id))
     assert stale.error_code == BookingErrorCode.NO_PENDING_BOOKING
     assert fresh_engine.pending_booking == second
     assert _snapshot(fresh_engine) == before
@@ -336,7 +342,7 @@ def test_confirm_revalidates_every_check(
     change(fresh_engine)
     before = _snapshot(fresh_engine)
 
-    result = fresh_engine.confirm_booking("usr_901", proposal.proposal_id)
+    result = fresh_engine.confirm_booking("usr_901", proposal.proposal_id, approval=booking_token("usr_901", proposal.proposal_id))
 
     assert result.success is False
     assert result.error_code == BookingErrorCode(expected)
@@ -363,7 +369,7 @@ def test_unknown_contest_and_user_are_blocked(fresh_engine: FantasyEngine) -> No
     assert _blocking_failures(fresh_engine, "ct_h2h_10", "usr_000") == ["USER_NOT_FOUND"]
     assert fresh_engine.stage_booking_proposal("usr_901", "ct_nope") is None
     assert fresh_engine.stage_booking_proposal("usr_000", "ct_h2h_10") is None
-    result = fresh_engine.confirm_booking("usr_000", "book_x")
+    result = fresh_engine.confirm_booking("usr_000", "book_x", approval=booking_token("usr_000", "book_x"))
     assert result.error_code == BookingErrorCode.USER_NOT_FOUND
 
 
@@ -399,7 +405,7 @@ def test_max_entries_per_user_is_enforced(fresh_engine: FantasyEngine) -> None:
     for _ in range(2):
         proposal = fresh_engine.stage_booking_proposal("usr_901", "ct_h2h_10")
         assert proposal is not None
-        assert fresh_engine.confirm_booking("usr_901", proposal.proposal_id).success
+        assert fresh_engine.confirm_booking("usr_901", proposal.proposal_id, approval=booking_token("usr_901", proposal.proposal_id)).success
 
     assert _blocking_failures(fresh_engine, "ct_h2h_10") == ["MAX_ENTRIES_REACHED"]
     assert fresh_engine.stage_booking_proposal("usr_901", "ct_h2h_10") is None
@@ -419,7 +425,7 @@ def test_flagged_player_warns_without_blocking(fresh_engine: FantasyEngine) -> N
     assert [(c.code, c.blocking) for c in warnings] == [("PLAYER_NOT_CONFIRMED", False)]
     assert "Suryakumar Yadav" in warnings[0].detail
     assert "Suryakumar Yadav" in proposal.explanation
-    assert fresh_engine.confirm_booking("usr_901", proposal.proposal_id).success
+    assert fresh_engine.confirm_booking("usr_901", proposal.proposal_id, approval=booking_token("usr_901", proposal.proposal_id)).success
 
 
 def test_cancel_booking_clears_only_the_matching_proposal(fresh_engine: FantasyEngine) -> None:
@@ -433,7 +439,7 @@ def test_cancel_booking_clears_only_the_matching_proposal(fresh_engine: FantasyE
 
     assert fresh_engine.cancel_booking("usr_901", proposal.proposal_id).success
     assert fresh_engine.pending_booking is None
-    assert fresh_engine.confirm_booking("usr_901", proposal.proposal_id).success is False
+    assert fresh_engine.confirm_booking("usr_901", proposal.proposal_id, approval=booking_token("usr_901", proposal.proposal_id)).success is False
     again = fresh_engine.cancel_booking("usr_901")
     assert again.error_code == BookingErrorCode.NO_PENDING_BOOKING
     assert _snapshot(fresh_engine) == before
@@ -443,7 +449,7 @@ def test_reset_restores_bookings_wallet_and_spots(fresh_engine: FantasyEngine) -
     before = _snapshot(fresh_engine)
     proposal = fresh_engine.stage_booking_proposal("usr_901", "ct_h2h_10")
     assert proposal is not None
-    fresh_engine.confirm_booking("usr_901", proposal.proposal_id)
+    fresh_engine.confirm_booking("usr_901", proposal.proposal_id, approval=booking_token("usr_901", proposal.proposal_id))
     fresh_engine.stage_booking_proposal("usr_901", "ct_small_5")
 
     fresh_engine.reset_state()
@@ -560,13 +566,13 @@ def test_state_version_bumps_on_every_write(fresh_engine: FantasyEngine) -> None
 
     replacement, _, _ = fresh_engine.compute_best_replacement("usr_901", "ind_bat_1")
     assert replacement is not None
-    result = fresh_engine.apply_roster_swap("usr_901", "ind_bat_1", replacement.id)
+    result = fresh_engine.apply_roster_swap("usr_901", "ind_bat_1", replacement.id, approval=swap_token(fresh_engine, "usr_901", "ind_bat_1", replacement.id))
     assert result.success
     assert fresh_engine.state_version == 2
 
     proposal = fresh_engine.stage_booking_proposal("usr_901", "ct_h2h_10")
     assert proposal is not None
-    assert fresh_engine.confirm_booking("usr_901", proposal.proposal_id).success
+    assert fresh_engine.confirm_booking("usr_901", proposal.proposal_id, approval=booking_token("usr_901", proposal.proposal_id)).success
     assert fresh_engine.state_version == 3
 
     fresh_engine.reset_state()
@@ -597,12 +603,12 @@ def test_state_version_unchanged_by_failed_writes(fresh_engine: FantasyEngine) -
 
     with pytest.raises(KeyError):
         fresh_engine.apply_toss_status_update("nope", PlayingXIStatus.INJURED, None)
-    assert not fresh_engine.apply_roster_swap("usr_901", "nope", "also_nope").success
-    assert not fresh_engine.confirm_booking("usr_901", "no_such_proposal").success
+    assert not fresh_engine.apply_roster_swap("usr_901", "nope", "also_nope", approval=swap_token(fresh_engine, "usr_901", "nope", "also_nope")).success
+    assert not fresh_engine.confirm_booking("usr_901", "no_such_proposal", approval=booking_token("usr_901", "no_such_proposal")).success
 
     proposal = fresh_engine.stage_booking_proposal("usr_901", "ct_h2h_10")
     assert proposal is not None
-    assert not fresh_engine.confirm_booking("usr_901", "wrong_id").success
-    assert not fresh_engine.confirm_booking("ghost_user", proposal.proposal_id).success
+    assert not fresh_engine.confirm_booking("usr_901", "wrong_id", approval=booking_token("usr_901", "wrong_id")).success
+    assert not fresh_engine.confirm_booking("ghost_user", proposal.proposal_id, approval=booking_token("ghost_user", proposal.proposal_id)).success
 
     assert fresh_engine.state_version == before

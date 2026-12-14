@@ -3,6 +3,7 @@ import type {
   ApproveSwapResponse,
   BookingActionResponse,
   ChatResponse,
+  ComplianceConfigResponse,
   ContestListResponse,
   LlmHealthResponse,
   MetricsResponse,
@@ -153,6 +154,10 @@ export async function streamChat(
 
 export function fetchMetrics(): Promise<MetricsResponse> {
   return request<MetricsResponse>('/api/v1/metrics')
+}
+
+export function fetchComplianceConfig(): Promise<ComplianceConfigResponse> {
+  return request<ComplianceConfigResponse>('/api/v1/compliance/config')
 }
 
 export const api = {

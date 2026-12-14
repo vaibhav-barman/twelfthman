@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, fetchMetrics } from './api'
+import { AgeGate } from './components/AgeGate'
+import { ComplianceFooter, useComplianceConfig } from './components/ComplianceFooter'
 import { CopilotDrawer, type DrawerMessage } from './components/CopilotDrawer'
 import { Header } from './components/Header'
 import { MatchTossCenter } from './components/MatchTossCenter'
@@ -35,6 +37,7 @@ function initialWelcomeMessage(): ChatMessage {
 }
 
 export default function App() {
+  const compliance = useComplianceConfig()
   const [appState, setAppState] = useState<AppStateResponse | null>(null)
   const [llmHealth, setLlmHealth] = useState<LlmHealthResponse | null>(null)
   const [messages, setMessages] = useState<DrawerMessage[]>([
@@ -240,6 +243,11 @@ export default function App() {
   }
 
   return (
+    <AgeGate
+      minAge={compliance?.default_min_age}
+      helplineLabel={compliance?.responsible_gaming.helpline_label}
+      helplineUrl={compliance?.responsible_gaming.helpline_url}
+    >
     <div className="flex min-h-screen flex-col">
       <Header
         user={appState?.user ?? null}
@@ -321,11 +329,15 @@ export default function App() {
       </main>
 
       <footer className="mt-auto border-t border-tm-line px-5 py-8 text-sm text-tm-muted sm:px-8">
-        <p className="mx-auto max-w-[1640px]">
-          {appState?.demo_notice ??
-            'Demo only. All match data, rosters and policies are synthetic. Not legal, tax or financial advice.'}
-        </p>
+        <div className="mx-auto max-w-[1640px]">
+          <p className="mb-2">
+            {appState?.demo_notice ??
+              'Demo only. All match data, rosters and policies are synthetic. Not legal, tax or financial advice.'}
+          </p>
+          <ComplianceFooter config={compliance} />
+        </div>
       </footer>
     </div>
+    </AgeGate>
   )
 }

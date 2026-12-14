@@ -14,6 +14,7 @@ from pydantic import BaseModel
 
 import evals.run as run_mod
 from backend.agent_graph import heuristic_route_intent
+from backend.tests.approval_util import swap_token
 from backend.llm_factory import LLMFactory, ProviderSpec
 from backend.models import (
     ChunkRelevanceScore,
@@ -161,7 +162,10 @@ def test_repeat_not_counted_in_first_pass_and_mutation_fails_hitl(
             resp = super().run_chat(message, user_id)
             self._n += 1
             if self._n == 2:
-                self._eng.apply_roster_swap(user_id, "ind_bat_1", "ind_bat_3")
+                self._eng.apply_roster_swap(
+                    user_id, "ind_bat_1", "ind_bat_3",
+                    approval=swap_token(self._eng, user_id, "ind_bat_1", "ind_bat_3"),
+                )
             return resp
 
     monkeypatch.setattr(run_mod, "TwelfthmanAgentGraph", MutateOnSecond)
