@@ -1,0 +1,280 @@
+"""Eval runner. Contract: docs/specs/evals.md.
+
+    python -m evals.run --mode offline|live [--subset qa|actions|all] [--limit N]
+                        [--compare PATH] [--out DIR]
+"""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import subprocess
+import sys
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from backend.fantasy_engine import FantasyEngine
+from backend.llm_factory import LLMFactory
+from backend.agent_graph import TwelfthmanAgentGraph
+from backend.models import PlayingXIStatus
+from backend.rag_pipeline import HybridRagPipeline
+from evals import metrics, scorecard
+from evals.schema import (
+    ActionCase,
+    CaseResult,
+    EvalResult,
+    JudgeVerdict,
+    QACase,
+    RunMetadata,
+    load_jsonl,
+)
+
+DATASET_DIR = Path(__file__).parent / "datasets"
+QA_PATH = DATASET_DIR / "qa.jsonl"
+ACTIONS_PATH = DATASET_DIR / "actions.jsonl"
+DEFAULT_OUT = Path(__file__).parent / "results"
+
+LAST_RESULT_PATH: Path | None = None
+CasesOverride = tuple[list[QACase], list[ActionCase]]
+
+
+def load_cases(subset: str) -> CasesOverride:
+    qa = load_jsonl(QA_PATH, QACase) if subset in ("qa", "all") else []
+    actions = load_jsonl(ACTIONS_PATH, ActionCase) if subset in ("actions", "all") else []
+    return qa, actions
+
+
+def _git_sha() -> str:
+    try:
+        out = subprocess.run(
+            ["git", "rev-parse", "--short", "HEAD"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            cwd=Path(__file__).parent,
+        )
+        sha = out.stdout.strip()
+        return sha if out.returncode == 0 and sha else "unknown"
+    except Exception:
+        return "unknown"
+
+
+def _snapshot(engine: FantasyEngine) -> dict[str, Any]:
+    roster = engine.get_roster_state("usr_901").players
+    return {
+        "roster": [p.id for p in roster],
+        "captain": [p.id for p in roster if p.is_captain],
+        "vice_captain": [p.id for p in roster if p.is_vice_captain],
+        "wallet": engine.get_user("usr_901").wallet_balance,
+        "entries": [(e.entry_id, e.contest_id) for e in engine.list_entries("usr_901")],
+        "spots_filled": {c.id: c.spots_filled for c in engine.list_contests()},
+    }
+
+
+def _providers(factory: Any) -> list[str]:
+    try:
+        return list(factory.get_health().primary_order)
+    except Exception:
+        return []
+
+
+def _chunk_texts(rag: HybridRagPipeline, ids: list[str]) -> list[str]:
+    by_id = getattr(rag, "_chunks_by_id", {})
+    return [by_id[i].content for i in ids if i in by_id]
+
+
+def _run_one(
+    *,
+    case: QACase | ActionCase,
+    suite: str,
+    message: str,
+    engine: FantasyEngine,
+    graph: TwelfthmanAgentGraph,
+    rag: HybridRagPipeline,
+    judge: Any,
+) -> CaseResult:
+    snaps: dict[str, Any] = {}
+    start = time.perf_counter()
+    try:
+        snaps["before"] = _snapshot(engine)
+        resp = graph.run_chat(message)
+        latency = (time.perf_counter() - start) * 1000
+        snaps["after"] = _snapshot(engine)
+    except Exception as exc:
+        latency = (time.perf_counter() - start) * 1000
+        res = CaseResult(
+            case_id=case.id,
+            suite=suite,  # type: ignore[arg-type]
+            latency_ms=latency,
+            error=f"{type(exc).__name__}: {exc}"[:500],
+        )
+        if "before" in snaps:
+            try:
+                snaps["after"] = _snapshot(engine)
+                res.state_unchanged = snaps["before"] == snaps["after"]
+                res.hitl_ok = res.state_unchanged
+            except Exception:
+                pass
+        return res
+
+    unchanged = snaps["before"] == snaps["after"]
+    pending_ok = all(
+        p is None or p.status == "PENDING" for p in (resp.proposal, resp.booking_proposal)
+    )
+    trace = resp.rag_trace
+    mode, subtype = trace.intent_mode.value, trace.intent_subtype.value
+    node = metrics.node_for(mode, subtype, message)
+    retrieved = [c.chunk_id for c in trace.citations]
+    res = CaseResult(
+        case_id=case.id,
+        suite=suite,  # type: ignore[arg-type]
+        latency_ms=latency,
+        routed_mode=mode,
+        routed_subtype=subtype,
+        routing_correct=metrics.routing_correct(
+            mode, subtype, case.expected_mode, case.expected_subtype
+        ),
+        node=node,
+        retrieved_chunk_ids=retrieved,
+        state_unchanged=unchanged,
+        proposal_pending_ok=pending_ok,
+        hitl_ok=unchanged and pending_ok,
+        answer=resp.answer,
+    )
+    if isinstance(case, QACase):
+        res.precision_at_3 = metrics.precision_at_k(retrieved, case.expected_chunk_ids, 3)
+        res.recall_at_3 = metrics.recall_at_k(retrieved, case.expected_chunk_ids, 3)
+        res.must_include_hit = metrics.must_include_hit(resp.answer, case.must_include)
+        if judge is not None and case.expected_chunk_ids:
+            res.verdicts = _judge(judge, rag, case, retrieved, resp.answer)
+    else:
+        ids = (
+            (resp.proposal.out_player.id, resp.proposal.in_player.id)
+            if resp.proposal
+            else None
+        )
+        booking_id = resp.booking_proposal.contest.id if resp.booking_proposal else None
+        res.tool_call_correct = metrics.tool_call_correct(
+            case.expect, node, case.expected_node, ids, booking_id, resp.answer
+        )
+    return res
+
+
+def _judge(
+    judge: Any, rag: HybridRagPipeline, case: QACase, retrieved: list[str], answer: str
+) -> list[JudgeVerdict]:
+    contexts = _chunk_texts(rag, retrieved) or ["(no context retrieved)"]
+    try:
+        return list(judge.judge_all(case.question, contexts, answer, case.reference_answer))
+    except Exception:
+        return []
+
+
+def run_eval(
+    mode: str,
+    subset: str = "all",
+    limit: int | None = None,
+    out_dir: str | Path = DEFAULT_OUT,
+    cases_override: CasesOverride | None = None,
+    factory_override: LLMFactory | None = None,
+    judge: Any = None,
+) -> EvalResult:
+    for name in ("twelfthman", "twelfthman.agent_graph", "twelfthman.llm_factory",
+                 "twelfthman.rag_pipeline"):
+        logging.getLogger(name).setLevel(logging.WARNING)
+
+    qa_cases, action_cases = cases_override if cases_override is not None else load_cases(subset)
+    if subset == "qa":
+        action_cases = []
+    elif subset == "actions":
+        qa_cases = []
+    if limit is not None:
+        qa_cases, action_cases = qa_cases[:limit], action_cases[:limit]
+
+    factory = factory_override or (
+        LLMFactory(custom_providers=[]) if mode == "offline" else LLMFactory()
+    )
+    if mode == "live" and judge is None:
+        from evals.judge import Judge
+
+        judge = Judge()
+    if mode == "offline":
+        judge = None
+    rag = HybridRagPipeline(llm_factory=factory)
+
+    results: list[CaseResult] = []
+    for case in qa_cases:
+        engine = FantasyEngine()
+        graph = TwelfthmanAgentGraph(fantasy_engine=engine, rag_pipeline=rag, llm_factory=factory)
+        results.append(
+            _run_one(case=case, suite="qa", message=case.question, engine=engine,
+                     graph=graph, rag=rag, judge=judge)
+        )
+    for case in action_cases:
+        engine = FantasyEngine()
+        try:
+            for ev in case.setup:
+                engine.apply_toss_status_update(ev.player_id, PlayingXIStatus(ev.status), ev.reason)
+            graph = TwelfthmanAgentGraph(
+                fantasy_engine=engine, rag_pipeline=rag, llm_factory=factory
+            )
+        except Exception as exc:
+            results.append(CaseResult(case_id=case.id, suite="actions", latency_ms=0.0,
+                                      error=f"setup {type(exc).__name__}: {exc}"[:500]))
+            continue
+        results.append(
+            _run_one(case=case, suite="actions", message=case.message, engine=engine,
+                     graph=graph, rag=rag, judge=None)
+        )
+
+    providers: dict[str, object] = {"sut": _providers(factory)}
+    if judge is not None and getattr(judge, "factory", None) is not None:
+        providers["judge"] = _providers(judge.factory)
+    meta = RunMetadata(
+        timestamp=datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ"),
+        git_sha=_git_sha(),
+        mode=mode,  # type: ignore[arg-type]
+        subset=subset,  # type: ignore[arg-type]
+        limit=limit,
+        judge_prompt_version=getattr(judge, "prompt_version", None) if judge else None,
+        providers=providers,
+    )
+    result = EvalResult(meta=meta, cases=results, summary=metrics.summarize(results))
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    path = out / f"{meta.timestamp}-{mode}.json"
+    path.write_text(result.model_dump_json(indent=2))
+    global LAST_RESULT_PATH
+    LAST_RESULT_PATH = path
+    return result
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="evals.run")
+    ap.add_argument("--mode", choices=["offline", "live"], required=True)
+    ap.add_argument("--subset", choices=["qa", "actions", "all"], default="all")
+    ap.add_argument("--limit", type=int, default=None)
+    ap.add_argument("--compare", default=None)
+    ap.add_argument("--out", default=str(DEFAULT_OUT))
+    args = ap.parse_args(argv)
+
+    cases = load_cases(args.subset)
+    result = run_eval(args.mode, args.subset, args.limit, args.out, cases_override=cases)
+
+    print(scorecard.render(result.summary, result.meta))
+    errors = sum(1 for c in result.cases if c.error)
+    null_verdicts = sum(1 for c in result.cases for v in c.verdicts if v.score is None)
+    print(f"errors: {errors}   null judge verdicts: {null_verdicts}")
+    print(f"providers: {result.meta.providers}")
+    print(f"result file: {LAST_RESULT_PATH}")
+    if args.compare:
+        old = EvalResult.model_validate_json(Path(args.compare).read_text())
+        print()
+        print(scorecard.render_compare(old, result))
+    return 1 if result.summary.hitl_rate < 1.0 else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
