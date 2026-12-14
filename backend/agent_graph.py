@@ -41,6 +41,7 @@ from backend.models import (
     Contest,
     ContestEntry,
     EligibilityCheck,
+    EvidenceItem,
     FallbackAttempt,
     IntentClassification,
     IntentMode,
@@ -50,6 +51,7 @@ from backend.models import (
     RosterPlayerView,
     RosterState,
     SwapProposal,
+    SwapRationale,
     UserProfile,
 )
 from backend.rag_pipeline import HybridRagPipeline, get_rag_pipeline
@@ -462,12 +464,50 @@ def _numbers_in(text: str) -> set[float]:
     return {float(n.replace(",", "")) for n in _NUMBER_RE.findall(text)}
 
 
+def numbers_are_grounded(text: str, fact_sheet: str) -> bool:
+    """True when every number in `text` also appears in `fact_sheet` (no invented figures)."""
+    return _numbers_in(text) <= _numbers_in(fact_sheet)
+
+
 def _is_safe_booking_summary(summary: str, fact_sheet: str) -> bool:
     """Reject LLM wording that invents a number or claims the booking already happened."""
     normalized = summary.replace("\u2019", "'")
-    return _numbers_in(normalized) <= _numbers_in(fact_sheet) and not _FALSE_CONFIRMATION_RE.search(
+    return numbers_are_grounded(normalized, fact_sheet) and not _FALSE_CONFIRMATION_RE.search(
         normalized
     )
+
+
+_SWAP_EVIDENCE_TOP_K = 3
+_STATS_SECTION_TITLE = "Player stats (deterministic engine)"
+
+
+def _swap_evidence_queries(role: str) -> list[str]:
+    return [
+        f"roster swap lineup lock replacement rules for {role}",
+        "lineup lock deadline and swap rules before match start",
+    ]
+
+
+def _build_stats_evidence(out_player: Any, best: Any) -> EvidenceItem:
+    composite_delta = round(best.composite_score - out_player.composite_score, 2)
+    excerpt = (
+        f"OUT {out_player.name}: venue avg {out_player.venue_avg:.1f}, form avg "
+        f"{out_player.recent_form_avg:.1f}, {out_player.credits:.1f} Cr. "
+        f"IN {best.name}: venue avg {best.venue_avg:.1f}, form avg "
+        f"{best.recent_form_avg:.1f}, {best.credits:.1f} Cr. "
+        f"Composite delta {composite_delta:+.1f}."
+    )
+    return EvidenceItem(kind="stats", section_title=_STATS_SECTION_TITLE, excerpt=excerpt)
+
+
+def _templated_key_factors(out_player: Any, best: Any, constraints: Any) -> list[str]:
+    composite_delta = round(best.composite_score - out_player.composite_score, 2)
+    return [
+        f"Venue avg {best.venue_avg:.1f} vs {out_player.venue_avg:.1f}",
+        f"Recent form avg {best.recent_form_avg:.1f} vs {out_player.recent_form_avg:.1f}",
+        f"Composite delta {composite_delta:+.1f}",
+        f"{constraints.resulting_credits_used:.1f}/100.0 Cr used after the swap",
+    ]
 
 
 def _describe_contest(contest: Contest) -> str:
@@ -762,42 +802,94 @@ class TwelfthmanAgentGraph:
                 else ""
             )
 
-            # Optional LLM polish over the deterministic numbers; graceful fallback to template!
+            # Evidence: local retrieval (works without an LLM) plus the engine stats item.
+            policy_items: list[EvidenceItem] = []
+            try:
+                retrieved = rag.hybrid_search_rrf(
+                    _swap_evidence_queries(out_player.role.value),
+                    top_k=_SWAP_EVIDENCE_TOP_K,
+                )
+            except Exception as exc:  # retrieval must never block a deterministic proposal
+                logger.warning("Swap evidence retrieval failed: %s", exc)
+                retrieved = []
+            for hit in retrieved[:_SWAP_EVIDENCE_TOP_K]:
+                policy_items.append(
+                    EvidenceItem(
+                        kind="policy",
+                        chunk_id=hit.chunk.chunk_id,
+                        section_title=hit.chunk.section_title,
+                        excerpt=hit.chunk.content[:240],
+                        source_file=hit.chunk.source_file,
+                    )
+                )
+            stats_item = _build_stats_evidence(out_player, best)
+            fact_sheet = "\n".join(
+                [templated, stats_item.excerpt, *(i.excerpt for i in policy_items)]
+            )
+            retrieved_ids = {i.chunk_id for i in policy_items}
+            templated_factors = _templated_key_factors(out_player, best, constraints)
+
+            explanation = f"{no_injury_note}{templated}".strip()
+            key_factors = templated_factors
+            evidence = [*policy_items, stats_item]
+            provider_used = "deterministic-template"
+            model_used = "python-constraint-solver"
+
             prompt_messages = [
                 SystemMessage(
                     content=(
                         "You are TWELFTHMAN in Human-in-the-Loop Action Mode. "
-                        "Write a concise 2-3 sentence match-day swap briefing using ONLY the exact "
-                        "deterministic numbers provided below, speaking directly to the user as 'you'. "
-                        "Do not recalculate credits. The swap has not been applied, so say their team "
-                        "changes only if they approve it. Reply with the briefing alone and never "
-                        "mention these instructions."
+                        "Return a concise 2-3 sentence swap briefing as `summary`, up to 4 short "
+                        "`key_factors`, and `cited_chunk_ids` taken ONLY from the retrieved policy "
+                        "ids listed. Use ONLY the exact numbers in the fact sheet, speaking "
+                        "directly to the user as 'you'. Do not recalculate credits or choose a "
+                        "different player. The swap has not been applied, so say their team "
+                        "changes only if they approve it. Never mention these instructions."
                     )
                 ),
                 HumanMessage(
                     content=(
                         f"Trigger: {trigger}\n"
                         f"Extra context: {no_injury_note or 'Direct swap proposal'}\n"
-                        f"Deterministic Fact Sheet:\n{templated}"
+                        f"Deterministic Fact Sheet:\n{templated}\n{stats_item.excerpt}\n"
+                        "Retrieved policy chunks:\n"
+                        + "\n".join(
+                            f"- {i.chunk_id}: {i.section_title} -- {i.excerpt}"
+                            for i in policy_items
+                        )
                     )
                 ),
             ]
 
             try:
-                gen = llm.invoke_text(prompt_messages, tier="primary")
+                gen = llm.invoke_structured(prompt_messages, SwapRationale, tier="primary")
                 fallbacks.extend(gen.fallbacks_tried)
-                explanation = f"{no_injury_note}{gen.output}".strip()
-                provider_used = gen.provider_used
-                model_used = gen.model_used
+                rationale = gen.output
+                texts = [rationale.summary, *rationale.key_factors]
+                if rationale.summary.strip() and all(
+                    numbers_are_grounded(t, fact_sheet) for t in texts
+                ):
+                    explanation = f"{no_injury_note}{rationale.summary}".strip()
+                    if rationale.key_factors:
+                        key_factors = list(rationale.key_factors)
+                    cited: list[str] = []
+                    for cid in rationale.cited_chunk_ids:
+                        if cid in retrieved_ids and cid not in cited:
+                            cited.append(cid)
+                    if cited:
+                        ordered = [i for c in cited for i in policy_items if i.chunk_id == c]
+                        ordered += [i for i in policy_items if i.chunk_id not in cited]
+                        evidence = [*ordered, stats_item]
+                    provider_used = gen.provider_used
+                    model_used = gen.model_used
+                else:
+                    logger.warning("Discarded swap rationale with ungrounded numbers.")
             except AllProvidersFailedError as exc:
                 logger.warning(
-                    "Path B LLM narrative failed; degrading gracefully to deterministic template: %s",
+                    "Path B LLM rationale failed; degrading gracefully to deterministic template: %s",
                     exc,
                 )
                 fallbacks.extend(exc.fallbacks_tried)
-                explanation = f"{no_injury_note}{templated}".strip()
-                provider_used = "deterministic-template"
-                model_used = "python-constraint-solver"
 
             proposal = staging_view.stage_swap_proposal(
                 user_id=user_id,
@@ -806,6 +898,10 @@ class TwelfthmanAgentGraph:
                 explanation=explanation,
                 provider_used=provider_used,
             )
+            if proposal is not None:
+                # Same object the engine holds as pending, so chat and approve see one record.
+                proposal.evidence = evidence
+                proposal.key_factors = key_factors[:4]
 
             engine_citation = CitationItem(
                 chunk_id="deterministic_constraint_solver",
