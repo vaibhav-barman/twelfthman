@@ -1,33 +1,28 @@
-# ==============================================================================
-# Stage 1: Build React + Vite + Tailwind Frontend
-# ==============================================================================
-FROM node:22-slim AS frontend-builder
-
-WORKDIR /app/frontend
-COPY frontend/package.json frontend/package-lock.json ./
-RUN npm ci
-COPY frontend/ ./
-RUN npm run build
-
-# ==============================================================================
-# Stage 2: Python 3.12 FastAPI + LangGraph + In-Memory Qdrant Runtime
-# ==============================================================================
+# Backend image (FastAPI + LangGraph). Build context is the repo root:
+#   docker build -f backend/Dockerfile -t twelfthman-backend .
+# The SPA is served by nginx (frontend/Dockerfile); the backend still serves
+# frontend/dist if it is present, but this image does not contain it.
 FROM python:3.12-slim AS runtime
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PORT=8000
+    PORT=8000 \
+    FASTEMBED_CACHE_PATH=/opt/fastembed
 
 WORKDIR /app
 
 COPY backend/requirements.txt ./backend/requirements.txt
 RUN pip install --no-cache-dir -r backend/requirements.txt
 
-# Pre-download local FastEmbed BAAI/bge-small-en-v1.5 weights into the image
-RUN python -c "from fastembed import TextEmbedding; list(TextEmbedding('BAAI/bge-small-en-v1.5').embed(['warmup']))"
+# Bake the embedding model so runtime never downloads it.
+RUN python -c "from fastembed import TextEmbedding; TextEmbedding('BAAI/bge-small-en-v1.5', cache_dir='/opt/fastembed')" \
+    && chmod -R a+rX /opt/fastembed
 
 COPY backend/ ./backend/
-COPY --from=frontend-builder /app/frontend/dist ./frontend/dist
+
+RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin app \
+    && chown -R app:app /app
+USER app
 
 EXPOSE 8000
 
