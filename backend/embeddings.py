@@ -43,8 +43,13 @@ def embed_texts_cached(model_name: str, texts: list[str]) -> list[list[float]]:
 
 
 def embed_query(model_name: str, text: str) -> list[float]:
-    """Embed a single query string (shares the vector cache)."""
-    return embed_texts_cached(model_name, [text])[0]
+    """Embed a single query string.
+
+    Queries are not cached: they are unbounded user input, so caching them would
+    grow memory without limit. Only the fixed policy chunks go in the cache.
+    """
+    vec = next(iter(get_embedder(model_name).embed([text])))
+    return [float(x) for x in vec]
 
 
 def clear_embedding_cache() -> None:
