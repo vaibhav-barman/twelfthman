@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import logging
 import re
+from typing import Literal
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -373,6 +374,7 @@ class HybridRagPipeline:
         self,
         question: str,
         user_context: str = "",
+        tier: Literal["primary", "fast"] = "primary",
     ) -> RagAnswerBundle:
         """Execute full 4-stage RAG pipeline with Chain-of-Verification grounding."""
         all_fallbacks: list[FallbackAttempt] = []
@@ -430,7 +432,7 @@ class HybridRagPipeline:
         try:
             gen = self._llm.invoke_text(
                 [SystemMessage(content=system_prompt), HumanMessage(content=user_block)],
-                tier="primary",
+                tier=tier,
             )
             all_fallbacks.extend(gen.fallbacks_tried)
             return RagAnswerBundle(
