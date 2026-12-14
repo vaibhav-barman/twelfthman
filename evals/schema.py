@@ -111,6 +111,16 @@ class CaseResult(_Strict):
     must_include_hit: float | None = None
     verdicts: list[JudgeVerdict] = Field(default_factory=list)  # live only
     error: str | None = None
+    # WS2 cost/latency telemetry (defaults keep WS1 result files loadable)
+    llm_calls: int = 0
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cost_usd: float = 0.0
+    cache_hit: bool = False
+    complexity: str | None = None
+    generation_tier: str | None = None
+    repeat_cache_hit: bool | None = None
+    repeat_latency_ms: float | None = None
 
 
 class RunMetadata(_Strict):
@@ -138,6 +148,14 @@ class RunSummary(_Strict):
     context_recall_llm: float | None = None
     latency_p50_ms: float | None = None
     latency_p95_ms: float | None = None
+    avg_cost_per_case_usd: float | None = None
+    total_cost_usd: float | None = None
+    total_input_tokens: int | None = None
+    total_output_tokens: int | None = None
+    avg_llm_calls_per_case: float | None = None
+    repeat_cache_hit_rate: float | None = None  # over QA cases with a repeat
+    repeat_latency_p50_ms: float | None = None
+    complexity_mix: dict[str, int] = Field(default_factory=dict)
 
 
 class EvalResult(_Strict):
