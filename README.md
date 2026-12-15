@@ -26,9 +26,6 @@ TWELFTHMAN is an AI co-pilot for US/Canada real-money fantasy cricket (India vs 
 
 > **Demo notice:** All match data, rosters, wallets, and US/Canada compliance policies in this project are **synthetic** and provided for demonstration only. Nothing here is legal, tax, or financial advice.
 
-![Demo](docs/demo.gif)
-<!-- The owner records docs/demo.gif (landing chat, injured-player swap, confirm card). It is not in the repo yet. -->
-
 ## What it does
 
 | You say | The agent does |
