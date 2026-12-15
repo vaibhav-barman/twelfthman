@@ -121,7 +121,7 @@
         {
           "metric": "answer_relevance",
           "score": null,
-          "reasoning": "judge failed: all providers failed (All configured LLM providers failed structured output (_JudgeOutput): Error code: 429 - {'error': {'message': 'Rate limit reached for model `openai/gpt-oss-120b` in organization `org_01m11q8rvaekzvpa1f1ebsawey` service tier `on_demand` on requests per day (RPD): Limit 100, Used 100, Requested 1. Please try again in 14m24s. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing', 'type': 'requests', 'code': 'rate_limit_exceeded'}})",
+          "reasoning": "judge failed: all providers failed (All configured LLM providers failed structured output (_JudgeOutput): Error code: 429 - {'error': {'message': 'Rate limit reached for model `openai/gpt-oss-120b` in organization `org_REDACTED` service tier `on_demand` on requests per day (RPD): Limit 100, Used 100, Requested 1. Please try again in 14m24s. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing', 'type': 'requests', 'code': 'rate_limit_exceeded'}})",
           "prompt_version": "v1",
           "judge_provider": "",
           "judge_model": ""
@@ -2269,7 +2269,7 @@
         {
           "metric": "faithfulness",
           "score": null,
-          "reasoning": "judge failed: all providers failed (All configured LLM providers failed structured output (_JudgeOutput): Error code: 429 - {'error': {'message': 'Rate limit reached for model `openai/gpt-oss-120b` in organization `org_01m11q8rvaekzvpa1f1ebsawey` service tier `on_demand` on requests per day (RPD): Limit 100, Used 100, Requested 1. Please try again in 14m24s. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing', 'type': 'requests', 'code': 'rate_limit_exceeded'}})",
+          "reasoning": "judge failed: all providers failed (All configured LLM providers failed structured output (_JudgeOutput): Error code: 429 - {'error': {'message': 'Rate limit reached for model `openai/gpt-oss-120b` in organization `org_REDACTED` service tier `on_demand` on requests per day (RPD): Limit 100, Used 100, Requested 1. Please try again in 14m24s. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing', 'type': 'requests', 'code': 'rate_limit_exceeded'}})",
           "prompt_version": "v1",
           "judge_provider": "",
           "judge_model": ""
