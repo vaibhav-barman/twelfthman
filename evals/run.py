@@ -22,6 +22,7 @@ from backend.models import PlayingXIStatus
 from backend.rag_pipeline import HybridRagPipeline
 from backend.telemetry import MetricsStore, request_scope
 from evals import metrics, scorecard
+from evals.redact import redact
 from evals.schema import (
     ActionCase,
     CaseResult,
@@ -408,7 +409,7 @@ def run_eval(
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     path = out / f"{meta.timestamp}-{mode}.json"
-    path.write_text(result.model_dump_json(indent=2))
+    path.write_text(redact(result.model_dump_json(indent=2)))
     global LAST_RESULT_PATH
     LAST_RESULT_PATH = path
     return result
