@@ -5,7 +5,7 @@ Each workstream appends its before/after scorecard here. Results live in `evals/
 - **Offline** (`make eval-offline`): no API keys. Uses the heuristic router, heuristic query decomposition and RRF order without LLM rerank, and computes deterministic metrics only. Runs in CI.
 - **Live** (`make eval`): the full pipeline plus the Groq → NVIDIA NIM judge, which never uses Gemini. Run by hand only.
 
-The golden set is 55 cases: 40 Q&A (`evals/datasets/qa.jsonl`) and 15 actions (`evals/datasets/actions.jsonl`).
+The golden set is 65 cases: 40 Q&A (`evals/datasets/qa.jsonl`), 20 actions (`evals/datasets/actions.jsonl`) and 5 multi-turn (`evals/datasets/multiturn.jsonl`). It started at 55; WS3 added the multi-turn cases and WS4 added 5 compliance actions.
 
 ---
 
@@ -168,4 +168,37 @@ No agent behaviour change. Offline eval (65 cases) matches the committed baselin
 
 File: `evals/results/20261214T210319Z-live.json`.
 
-Reading: the safety metrics held (HITL, evidence, routing, tool-call all 100%). The 429 fix brought LLM calls per case back near WS2 levels. Latency and output tokens did not recover: Gemini primary was rate-limited for most of this run, so traffic fell through to Groq gpt-oss-120b and NVIDIA Nemotron, which are reasoning models with much longer outputs. The judge-score dips are within noise for a 60-case set with 12 null verdicts. **Open follow-up:** re-run `make eval` when the Gemini quota has reset, to separate provider throttling from any WS3 cost.
+Reading: the safety metrics held (HITL, evidence, routing, tool-call all 100%). The 429 fix brought LLM calls per case back near WS2 levels. Latency and output tokens did not recover: Gemini primary was rate-limited for most of this run, so traffic fell through to Groq gpt-oss-120b and NVIDIA Nemotron, which are reasoning models with much longer outputs. The judge-score dips are within noise for a 60-case set with 12 null verdicts. **Follow-up (done, see the final live run below):** re-run `make eval` when the Gemini quota has reset, to separate provider throttling from any WS3 cost.
+
+## Final live run (all workstreams merged, 2026-12-15, commit 16b3e2c)
+
+`python -m evals.run --mode live --compare evals/results/20261214T210319Z-live.json`, 65 cases, started just after the Gemini daily quota reset. This closes the WS6 gate and the WS3 follow-up. It is the first live run of the 5 compliance cases.
+
+| metric | WS3 live (60 cases) | final live (65 cases) | delta |
+|---|---:|---:|---:|
+| retrieval precision@3 | 38.9% | 40.0% | +1.1 pp |
+| retrieval recall@3 | 96.7% | 98.3% | +1.7 pp |
+| routing accuracy | 100.0% | 100.0% | ±0.0 pp |
+| tool-call correctness | 100.0% | 100.0% | ±0.0 pp |
+| **HITL rate** | **100.0%** | **100.0%** | ±0.0 pp |
+| evidence on every proposal | 100.0% | 100.0% | ±0.0 pp |
+| faithfulness (judge) | 96.3% | 97.3% | +1.0 pp |
+| answer relevance (judge) | 93.3% | 97.2% | +4.0 pp |
+| context precision (judge) | 37.1% | 47.7% | +10.6 pp |
+| context recall (judge) | 98.2% | 100.0% | +1.8 pp |
+| latency p50 / p95 | 27.1 s / 46.5 s | 5.4 s / 21.0 s | −21.8 s / −25.5 s |
+| avg LLM calls per case | 5.58 | 3.48 | −2.11 |
+| tokens in / out | 159,132 / 163,339 | 175,880 / 32,759 | |
+| cost per case (estimate) | $0.0014 | $0.0005 | −$0.0009 |
+| repeat-pass cache hit rate (QA) | 95.0% | 100.0% | +5.0 pp |
+| errors / null judge verdicts | 0 / 12 | 0 / 14 | |
+
+File: `evals/results/20261215T083137Z-live.json`.
+
+Notes:
+
+- The WS3 slowdown did not recur. On the 60 cases both runs share, p50 fell from about 27 s to 5.5 s, so the 5 new cases do not explain the change. With Gemini quota available, output tokens also returned to near the WS2 level. This points to provider throttling, not a WS3 code cost, as the cause. It is strong evidence rather than proof, because WS4 to WS6 were merged between the two runs.
+- All 5 compliance cases passed live (routing, tool call and HITL).
+- This is still a free-tier result. Gemini allows 20 requests a day for `gemini-4-hydrogen` and 500 for `gemini-3.5-flash-lite`, and both returned 429s during the run. Groq reached its 100 a day, and some NVIDIA NIM calls timed out. The numbers describe the fallback chain, not Gemini primary. Measuring the primary alone needs a paid key.
+- One retrieval miss: `qa_trap_01` found one of its two expected chunks (recall 50%). It missed in the WS3 run too, but not in WS1 or WS2, so it is worth a look.
+- Judge scores cover the 28 policy questions. Of 112 verdicts, 14 were null (12 context precision, 1 answer relevance, 1 context recall), so treat context precision (n = 16) as weak and the other score changes as run-to-run noise.
