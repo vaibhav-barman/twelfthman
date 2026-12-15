@@ -119,26 +119,27 @@ Request path: the browser talks to nginx, which serves the SPA and proxies `/api
 
 The golden set is in `evals/datasets/`. Offline runs need no keys (heuristic router, RRF order without rerank). Live runs use the full pipeline and a Groq then NVIDIA NIM judge (never Gemini, which generates the answers being judged).
 
-Latest live run (WS2, 55 cases, 2026-12-14, from `docs/scorecards.md`):
+Latest live run (final code, 65 cases, 2026-12-15, from `docs/scorecards.md`):
 
 <!-- scorecard:start -->
 | metric | live |
 |---|---:|
-| retrieval precision@3 | 41.7% |
-| retrieval recall@3 | 100.0% |
+| retrieval precision@3 | 40.0% |
+| retrieval recall@3 | 98.3% |
 | routing accuracy (mode + subtype) | 100.0% |
 | tool-call correctness | 100.0% |
 | HITL rate (no state change without approval) | 100.0% |
-| faithfulness (judge) | 100.0% |
-| answer relevance (judge) | 100.0% |
-| latency p50 / p95 | 9,391 ms / 24,833 ms |
-| avg cost per case | $0.0004 |
+| evidence on every proposal | 100.0% |
+| faithfulness (judge) | 97.3% |
+| answer relevance (judge) | 97.2% |
+| latency p50 / p95 | 5,368 ms / 21,012 ms |
+| avg cost per case | $0.0005 |
 | repeat-question cache hit rate (QA) | 100.0% |
 <!-- scorecard:end -->
 
 Latest offline run (65 cases, no keys, runs in CI): precision@3 36.7%, recall@3 93.3%, routing 89.2%, tool-call 95.2%, HITL 100%, evidence 100%.
 
-Precision@3 is low by construction: most questions have one or two relevant chunks and the metric always counts three retrieved. Recall@3 is the retrieval number to watch. The offline misses are known gaps in the keyword router, kept on purpose as a baseline. Live latency was inflated by Gemini 429s that failed over down the chain. The judge had some null verdicts (Groq's daily free quota ran out), which are excluded from means. Dollar figures are estimates from `backend/pricing.json`.
+Precision@3 is low by construction: most questions have one or two relevant chunks and the metric always counts three retrieved. Recall@3 is the retrieval number to watch. The offline misses are known gaps in the keyword router, kept on purpose as a baseline. The live run used free-tier keys. Gemini primary allows only 20 requests a day there, so these numbers describe the whole fallback chain, not Gemini primary alone, and latency depends heavily on which providers have quota left: an earlier run with Gemini rate-limited had a p50 of 27 s. The judge scores the 28 policy questions; 14 of its 112 verdicts were null (12 of them context precision) and are excluded from means. Dollar figures are estimates from `backend/pricing.json`.
 
 ```bash
 make eval-offline   # no keys, deterministic metrics, also what CI runs
@@ -152,13 +153,13 @@ Results are written to `evals/results/`; per-workstream history is in `docs/scor
 
 Every request records tokens, estimated cost, latency, cache hit, model used and failover hops. `GET /api/v1/metrics` returns a rolling window (`METRICS_WINDOW`, default 500 requests): cache hit rate, p50/p95 latency, average and total cost, token totals, LLM calls, failover hops, model mix and complexity mix. The dashboard's stats panel (`StatsPanel`) shows the same numbers.
 
-In the WS2 live eval the average cost was about $0.0004 per case (144,910 input and 24,620 output tokens over 55 cases, 4.64 LLM calls per case). Repeating a question with no state change was served from the semantic cache with zero new LLM calls. Prices are per-model estimates in `backend/pricing.json`, so treat them as order of magnitude.
+In the latest live eval the average cost was about $0.0005 per case (175,880 input and 32,759 output tokens over 65 cases, 3.48 LLM calls per case). When Gemini was rate-limited and traffic fell through to reasoning models with longer outputs, it was $0.0014. Repeating a question with no state change was served from the semantic cache with zero new LLM calls. Prices are per-model estimates in `backend/pricing.json`, so treat them as order of magnitude.
 
 ## Design decisions
 
 - **Intent router plus structural read-only facades.** The LangGraph router sends each message to Path A (read-only) or Path B (staging). Path A nodes get a `ReadOnlyEngineView`, Path B gets `ProposalStagingView` or `BookingStagingView`. None of them has a write method, so a prompt injection cannot cause a write. Tests assert the facades expose no mutation methods.
 - **Semantic cache after the router.** It sits behind the router so an action request can never get a cached answer. Entries match only the same user and the same roster `state_version`, so a cached answer is never served after the state it described has changed.
-- **Complexity router.** Simple read-only questions go to the fast model tier, harder ones to the primary. This cut latency p95 from 42 s to 25 s in the WS2 live eval with no quality loss.
+- **Complexity router.** Simple read-only questions go to the fast model tier, harder ones to the primary. Live p95 fell from 42 s to 25 s in the run that introduced it, with no quality loss, though provider rate limits also differed between those runs.
 - **Fallback chain.** Gemini, Gemini flash-lite, Groq, NVIDIA NIM. A 429 fails over immediately (retrying a quota error wastes time). Other transient errors (5xx, timeouts) retry with exponential backoff and full jitter. A per-provider circuit breaker opens after repeated failures so a dead provider is skipped, then allows one trial call after a cooldown. If everything fails the app degrades instead of erroring.
 - **Operator adapter and approval tokens.** Contests, wallet, entries and lineup writes belong to an `OperatorAdapter` (a mock here). Each write needs a single-use, short-lived HMAC approval token that only the approve/confirm API handlers mint after a human click. The agent graph cannot mint one.
 - **Compliance gates.** Minimum age by region and the region allow/deny lists come from `backend/compliance.json` and are checked in Python at proposal time and again at confirm time. Maya (MA, 20) is blocked from paid contests because MA requires 21.
