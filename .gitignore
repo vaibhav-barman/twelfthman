@@ -19,3 +19,6 @@ frontend/node_modules/
 frontend/dist/
 *.tsbuildinfo
 .DS_Store
+
+# Real AWS resource IDs for the deployment (kept out of the public repo)
+deploy/RESOURCES.local.md
