@@ -60,6 +60,10 @@ $PUBLIC_HOST {
 	tls {
 		issuer acme
 	}
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+	}
 	reverse_proxy frontend:80
 }
 EOF

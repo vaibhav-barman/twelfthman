@@ -15,6 +15,9 @@ def _auth_env(monkeypatch):
     monkeypatch.setenv("JWT_SECRET", FAKE_JWT_SECRET)
     monkeypatch.setenv("WEBHOOK_SECRET", "")  # blank = unset; tests that sign set their own
     monkeypatch.setenv("RATE_LIMIT_ENABLED", "false")
+    monkeypatch.setenv("DEMO_DAILY_CHAT_LIMIT", "0")  # budget tests set their own
+    monkeypatch.setenv("DEMO_DAILY_CHAT_LIMIT_PER_IP", "0")
+    monkeypatch.setenv("DEMO_USAGE_FILE", "")
     reload_settings()
     yield
     monkeypatch.undo()

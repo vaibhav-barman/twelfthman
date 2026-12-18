@@ -1068,7 +1068,7 @@ class FantasyEngine:
                 region.message,
             ),
             check(
-                BookingErrorCode.UNDERAGE.value,
+                (age_gate.error_code or BookingErrorCode.UNDERAGE).value,
                 "Age eligible",
                 age_gate.allowed,
                 "Age requirement met." if paid else not_needed,

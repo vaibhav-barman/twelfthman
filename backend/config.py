@@ -129,6 +129,14 @@ class Settings(BaseSettings):
     demo_admin_login_enabled: bool | None = Field(
         default=None, alias="DEMO_ADMIN_LOGIN_ENABLED"
     )
+    # Daily demo budget for /chat and /chat/stream (protects the free AI quotas). 0 = off.
+    demo_daily_chat_limit: int = Field(default=150, ge=0, alias="DEMO_DAILY_CHAT_LIMIT")
+    demo_daily_chat_limit_per_ip: int = Field(
+        default=25, ge=0, alias="DEMO_DAILY_CHAT_LIMIT_PER_IP"
+    )
+    # JSON file that keeps the counts across restarts (the demo restarts hourly). Empty =
+    # in memory only.
+    demo_usage_file: str | None = Field(default=None, alias="DEMO_USAGE_FILE")
     # Origin of the API when the SPA is served from elsewhere; added to the CSP connect-src.
     api_base_url: str | None = Field(default=None, alias="API_BASE_URL")
 
@@ -138,6 +146,16 @@ class Settings(BaseSettings):
     qdrant_api_key: SecretStr | None = Field(default=None, alias="QDRANT_API_KEY")
     qdrant_collection_prefix: str = Field(
         default="twelfthman", alias="QDRANT_COLLECTION_PREFIX"
+    )
+
+    # Observability (LangSmith). Tracing runs only when LANGSMITH_TRACING is true AND a
+    # key is set; see backend/observability.py.
+    langsmith_tracing: bool = Field(default=False, alias="LANGSMITH_TRACING")
+    langsmith_api_key: SecretStr | None = Field(default=None, alias="LANGSMITH_API_KEY")
+    langsmith_project: str = Field(default="twelfthman-local", alias="LANGSMITH_PROJECT")
+    langsmith_endpoint: str | None = Field(default=None, alias="LANGSMITH_ENDPOINT")
+    langsmith_tracing_sampling_rate: float = Field(
+        default=1.0, ge=0.0, le=1.0, alias="LANGSMITH_TRACING_SAMPLING_RATE"
     )
 
     @model_validator(mode="after")

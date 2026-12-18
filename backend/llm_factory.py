@@ -13,6 +13,7 @@ errors, and records `provider_used`, `model_used`, and `fallbacks_tried`.
 
 from __future__ import annotations
 
+import contextvars
 import json
 import logging
 import re
@@ -35,6 +36,7 @@ from backend.models import (
     LlmHealthResponse,
     ProviderHealthItem,
 )
+from backend.redaction import redact_secrets
 from backend.resilience import (
     CircuitBreaker,
     ErrorClass,
@@ -92,6 +94,35 @@ class ProviderHungError(TimeoutError):
 
 class CircuitOpenError(RuntimeError):
     """Raised when a provider is skipped because its circuit breaker is open."""
+
+
+_ERROR_LABELS = {
+    ErrorClass.RATE_LIMITED: "rate limited (429)",
+    ErrorClass.TRANSIENT: "server error or timeout",
+    ErrorClass.PERMANENT: "request rejected by provider",
+}
+
+
+def public_error(exc: BaseException) -> str:
+    """Client-safe description of a provider failure: exception type plus a category.
+
+    Raw provider messages can carry request URLs (some SDKs put `?key=` there), quota or
+    account details, so they stay in server logs (redacted) and never reach API clients.
+    """
+    if isinstance(exc, ProviderHungError):
+        label = "timeout"
+    elif isinstance(exc, CircuitOpenError):
+        label = "circuit open, provider skipped"
+    elif isinstance(exc, (EmptyOrBlockedResponseError, ValidationError)):
+        label = "empty, blocked or invalid response"
+    else:
+        label = _ERROR_LABELS[classify_error(exc)]
+    return f"{type(exc).__name__}: {label}"
+
+
+def log_error(exc: BaseException) -> str:
+    """Server-log description: the provider message, truncated and with credentials masked."""
+    return redact_secrets(f"{type(exc).__name__}: {str(exc)[:220]}")
 
 
 class AllProvidersFailedError(RuntimeError):
@@ -564,7 +595,11 @@ class LLMFactory:
                         )
 
                     try:
-                        future = _LLM_EXECUTOR.submit(runnable.invoke, payload)
+                        # Copy the context so the call stays inside the current trace (LangSmith/LangChain
+                        # parent runs live in contextvars, which worker threads do not inherit).
+                        future = _LLM_EXECUTOR.submit(
+                            contextvars.copy_context().run, runnable.invoke, payload
+                        )
                         try:
                             raw = future.result(timeout=self._timeout + 1.5)
                         except FuturesTimeoutError as exc:
@@ -595,14 +630,13 @@ class LLMFactory:
                         _record(True, None)
                         return validated
                     except Exception as exc:
-                        short_err = f"{type(exc).__name__}: {str(exc)[:220]}"
                         logger.warning(
                             "LLM attempt failed on %s (%s): %s",
                             provider_name,
                             model_name,
-                            short_err,
+                            log_error(exc),
                         )
-                        _record(False, short_err)
+                        _record(False, log_error(exc))
                         raise
 
                 def _invoke_with_guardrails(payload: Any) -> Any:
@@ -648,14 +682,14 @@ class LLMFactory:
                         )
                     except Exception as exc:
                         breaker.record_failure()
-                        short_err = f"{type(exc).__name__}: {str(exc)[:220]}"
+                        short_err = public_error(exc)
                         if attempts_made > 1:
                             short_err += f" (after {attempts_made} attempts)"
                         logger.warning(
                             "LLM failover triggered on %s (%s): %s",
                             provider_name,
                             model_name,
-                            short_err,
+                            log_error(exc),
                         )
                         call_state["fallbacks_tried"].append(
                             FallbackAttempt(
@@ -674,7 +708,9 @@ class LLMFactory:
                     )
                     return result
 
-                return RunnableLambda(_invoke_with_guardrails)
+                return RunnableLambda(
+                    _invoke_with_guardrails, name=f"provider:{provider_name}:{model_name}"
+                )
 
             wrapped_runnables.append(
                 _make_step(
@@ -708,7 +744,7 @@ class LLMFactory:
             text: str = chain.invoke(messages)
         except Exception as exc:
             raise AllProvidersFailedError(
-                f"All configured LLM providers failed: {exc}",
+                f"All configured LLM providers failed: {log_error(exc)}",
                 fallbacks_tried=call_state["fallbacks_tried"],
             ) from exc
 

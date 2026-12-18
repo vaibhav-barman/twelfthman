@@ -20,6 +20,7 @@ systemctl enable --now docker
 [ -d /opt/twelfthman ] || git clone "$REPO" /opt/twelfthman
 
 # Reads the secrets with the instance role into a root-only file in memory (/run is tmpfs).
+# LANGSMITH_API_KEY is optional: without it the backend runs with tracing off.
 cat > /usr/local/bin/twelfthman-secrets <<EOF
 #!/bin/bash
 set -euo pipefail
@@ -27,7 +28,7 @@ umask 077
 mkdir -p /run/twelfthman
 P=/twelfthman/prod
 aws ssm get-parameters --region $REGION --with-decryption \\
-  --names \$P/JWT_SECRET \$P/GOOGLE_API_KEY \$P/GROQ_API_KEY \$P/NVIDIA_API_KEY \\
+  --names \$P/JWT_SECRET \$P/GOOGLE_API_KEY \$P/GROQ_API_KEY \$P/NVIDIA_API_KEY \$P/LANGSMITH_API_KEY \\
   --query 'Parameters[].[Name,Value]' --output text |
   while IFS=\$'\\t' read -r name value; do printf '%s=%s\\n' "\${name##*/}" "\$value"; done \\
   > /run/twelfthman/env.new
@@ -47,6 +48,9 @@ docker image prune -f
 EOF
 chmod 755 /usr/local/bin/twelfthman-secrets /usr/local/bin/twelfthman-update
 
+# Daily demo chat budget survives the hourly restart in this file (container user 10001).
+install -d -o 10001 -g 10001 -m 700 /var/lib/twelfthman
+
 cat > /etc/systemd/system/twelfthman-backend.service <<EOF
 [Unit]
 Description=TwelfthMan backend container
@@ -60,10 +64,14 @@ ExecStartPre=/usr/local/bin/twelfthman-secrets
 ExecStartPre=-/usr/bin/docker rm -f backend
 ExecStart=/usr/bin/docker run --rm --name backend -p 8000:8000 --log-driver none \\
   --env-file /run/twelfthman/env \\
+  -v /var/lib/twelfthman:/data -e DEMO_USAGE_FILE=/data/demo-usage.json \\
+  -e DEMO_DAILY_CHAT_LIMIT=150 -e DEMO_DAILY_CHAT_LIMIT_PER_IP=25 \\
   -e APP_ENV=prod -e VECTOR_STORE=memory -e FORWARDED_ALLOW_IPS=* \\
   -e CORS_ORIGINS=https://$PUBLIC_HOST \\
   -e GEMINI_PRIMARY_MODEL=gemini-3.5-flash-lite -e GEMINI_SECONDARY_MODEL=gemini-3.5-flash-lite \\
   -e LLM_TIMEOUT_SECONDS=10 -e LLM_MAX_RETRIES=0 -e LLM_RETRY_ATTEMPTS=1 \\
+  -e LANGSMITH_TRACING=true -e LANGSMITH_PROJECT=twelfthman-prod \\
+  -e LANGSMITH_ENDPOINT=https://api.smith.langchain.com -e LANGSMITH_TRACING_SAMPLING_RATE=0.25 \\
   twelfthman-backend
 ExecStop=/usr/bin/docker stop backend
 Restart=always

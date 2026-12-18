@@ -4,3 +4,5 @@
 ruff==0.17.7
 # Static type-check for CI (`make typecheck`).
 mypy==2.4.1
+# Test runner (`make test`); kept out of the backend image.
+pytest>=8.3.0,<9.0.0

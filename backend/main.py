@@ -24,6 +24,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import logging
+from collections.abc import Iterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Literal
@@ -35,12 +36,14 @@ from fastapi.responses import FileResponse
 from fastapi.sse import EventSourceResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
+from slowapi.util import get_remote_address
 
 from backend.agent_graph import TwelfthmanAgentGraph, get_agent_graph
 from backend.approvals import ApprovalError, mint_approval
 from backend.auth import create_access_token, current_user
 from backend.compliance import compliance_config_response
 from backend.config import PROJECT_ROOT, get_settings
+from backend.demo_budget import DEMO_LIMIT_MESSAGE, DemoBudget
 from backend.fantasy_engine import FantasyEngine
 from backend.fantasy_engine import engine as default_engine
 from backend.llm_factory import LLMFactory, get_llm_factory
@@ -62,10 +65,12 @@ from backend.models import (
     DemoLoginRequest,
     ErrorResponse,
     IntentMode,
+    IntentSubtype,
     LlmHealthResponse,
     MetricsResponse,
     PlayingXIStatus,
     RagTrace,
+    StreamStepEvent,
     SwapErrorCode,
     SwapProposal,
     SwapResult,
@@ -73,6 +78,7 @@ from backend.models import (
     TossWebhookRequest,
     ValidationErrorResponse,
 )
+from backend.observability import configure_tracing
 from backend.rag_pipeline import get_rag_pipeline
 from backend.rate_limit import build_limiter, install_rate_limit, ip_key, limit_gate
 from backend.security_headers import SecurityHeadersMiddleware
@@ -100,7 +106,7 @@ R_ACTION: dict[int | str, dict[str, Any]] = {
     400: _error(ActionErrorResponse, "The action failed engine validation"),
     403: _error(ActionErrorResponse, "The proposal belongs to another user or approval was rejected"),
     404: _error(ActionErrorResponse, "No pending proposal for this user"),
-    409: _error(ActionErrorResponse, "A different proposal is now pending"),
+    409: _error(ActionErrorResponse, "A different proposal is now pending, or the players do not match it"),
 }
 
 
@@ -126,6 +132,22 @@ class ApproveSwapResponse(BaseModel):
     state: AppStateResponse
 
 
+def _demo_limit_response() -> ChatResponse:
+    """Friendly reply once the daily demo budget is used up; no LLM is called."""
+    return ChatResponse(
+        answer=DEMO_LIMIT_MESSAGE,
+        mode=IntentMode.READ_ONLY_QA,
+        mode_badge="Read-Only Q&A Mode",
+        rag_trace=RagTrace(
+            intent_mode=IntentMode.READ_ONLY_QA,
+            intent_subtype=IntentSubtype.POLICY_RAG,
+            router_provider="demo-limit",
+            provider_used="demo-limit",
+            model_used="none",
+        ),
+    )
+
+
 def create_app(
     *,
     fantasy_engine: FantasyEngine | None = None,
@@ -136,6 +158,12 @@ def create_app(
 ) -> FastAPI:
     """App factory allowing clean dependency injection in tests and production."""
     settings = get_settings()
+    configure_tracing(settings)  # LangSmith: on only with LANGSMITH_TRACING + a key
+    demo_budget = DemoBudget(
+        daily_limit=settings.demo_daily_chat_limit,
+        per_ip_limit=settings.demo_daily_chat_limit_per_ip,
+        path=settings.demo_usage_file or None,
+    )
     eng = fantasy_engine or default_engine
 
     def _get_llm() -> LLMFactory:
@@ -447,7 +475,23 @@ def create_app(
 
         if req.proposal_id is not None:
             _owned_pending(uid, req.proposal_id, "swap")
-        if not out_id or not in_id:
+            # Apply exactly what the human approved: the pending proposal's players. Ids in
+            # the body may only repeat them; anything else is a different swap.
+            pending = eng.get_pending_proposal(uid)
+            assert pending is not None
+            if (out_id and out_id != pending.out_player.id) or (
+                in_id and in_id != pending.in_player.id
+            ):
+                raise HTTPException(
+                    status_code=409,
+                    detail={
+                        "error_code": "PROPOSAL_MISMATCH",
+                        "message": "The players do not match the proposal you approved.",
+                    },
+                )
+            out_id = pending.out_player.id
+            in_id = pending.in_player.id
+        elif not out_id or not in_id:
             _owned_pending(uid, req.proposal_id, "swap")
             pending = eng.get_pending_proposal(uid)
             assert pending is not None
@@ -583,6 +627,8 @@ def create_app(
         payload: ChatRequest,
         user: AuthUser = Depends(current_user),
     ) -> ChatResponse:
+        if demo_budget.try_consume(get_remote_address(request)) != "ok":
+            return _demo_limit_response()
         with request_scope("/chat", store=metrics_store):
             try:
                 return _get_graph().run_chat(
@@ -617,15 +663,27 @@ def create_app(
         },
         dependencies=[Depends(limit_gate(limiter, _chat_limit, "chat"))],
     )
-    async def chat_stream(payload: ChatRequest, user: AuthUser = Depends(current_user)):
+    async def chat_stream(
+        request: Request, payload: ChatRequest, user: AuthUser = Depends(current_user)
+    ):
         """SSE twin of /chat: `step` events, then exactly one `final` or `error`."""
         graph = _get_graph()
+        if demo_budget.try_consume(get_remote_address(request)) != "ok":
+            limited = _demo_limit_response()
+
+            def make_stream() -> Iterator[StreamStepEvent | ChatResponse]:
+                return iter([limited])
+        else:
+
+            def make_stream() -> Iterator[StreamStepEvent | ChatResponse]:
+                return graph.stream_chat(
+                    message=payload.message,
+                    user_id=user.user_id,
+                    session_id=payload.session_id,
+                )
+
         async for event in sse_chat_events(
-            lambda: graph.stream_chat(
-                message=payload.message,
-                user_id=user.user_id,
-                session_id=payload.session_id,
-            ),
+            make_stream,
             "/chat/stream",
             metrics_store,
         ):

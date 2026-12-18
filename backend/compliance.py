@@ -2,7 +2,8 @@
 
 Pure Python: the LLM never decides eligibility. Region rules and the age gate apply to
 paid entries only, which matches the pre-existing behaviour (free contests are open to
-everyone). An unknown age (no date of birth on file) is never blocked here.
+everyone). For paid entries they fail closed: no date of birth (unknown age), an empty
+region or a region code with no rule in compliance.json blocks the entry.
 """
 
 from __future__ import annotations
@@ -41,6 +42,9 @@ class ComplianceChecker:
         self._regions: dict[str, dict[str, Any]] = config.get("regions", {})
         self._denylist = {c.upper() for c in config.get("denylist", [])}
         self._allowlist = {c.upper() for c in config.get("allowlist", [])}
+        self._known_regions = (
+            {c.upper() for c in self._regions} | self._denylist | self._allowlist
+        )
 
     @classmethod
     def from_path(cls, path: Path | str) -> ComplianceChecker:
@@ -56,7 +60,15 @@ class ComplianceChecker:
     def check_region(self, region_code: str, *, paid: bool) -> ComplianceResult:
         if not paid:
             return _OK
-        code = (region_code or "").upper()
+        code = (region_code or "").strip().upper()
+        if not code or (self.mode != "allowlist" and code not in self._known_regions):
+            # Fail closed: no region on file, or (denylist mode) one we have no rule for.
+            # Allowlist mode already refuses anything unlisted, below.
+            return ComplianceResult(
+                False,
+                BookingErrorCode.REGION_UNKNOWN,
+                "Paid contests need a verified region on your profile.",
+            )
         if self.mode == "allowlist":
             if code not in self._allowlist:
                 return ComplianceResult(
@@ -81,7 +93,12 @@ class ComplianceChecker:
 
     def check_age(self, age: int | None, region_code: str) -> ComplianceResult:
         if age is None:
-            return _OK
+            # Fail closed: the age rule cannot be checked without a date of birth.
+            return ComplianceResult(
+                False,
+                BookingErrorCode.AGE_UNVERIFIED,
+                "Paid contests need a verified date of birth on your profile.",
+            )
         minimum = self.min_age_for(region_code)
         if age < minimum:
             return ComplianceResult(

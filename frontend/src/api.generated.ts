@@ -1271,7 +1271,7 @@ export interface operations {
                     "application/json": components["schemas"]["ActionErrorResponse"];
                 };
             };
-            /** @description A different proposal is now pending */
+            /** @description A different proposal is now pending, or the players do not match it */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -1409,7 +1409,7 @@ export interface operations {
                     "application/json": components["schemas"]["ActionErrorResponse"];
                 };
             };
-            /** @description A different proposal is now pending */
+            /** @description A different proposal is now pending, or the players do not match it */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -1636,7 +1636,7 @@ export interface operations {
                     "application/json": components["schemas"]["ActionErrorResponse"];
                 };
             };
-            /** @description A different proposal is now pending */
+            /** @description A different proposal is now pending, or the players do not match it */
             409: {
                 headers: {
                     [name: string]: unknown;
