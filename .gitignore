@@ -22,3 +22,8 @@ frontend/dist/
 
 # Real AWS resource IDs for the deployment (kept out of the public repo)
 deploy/RESOURCES.local.md
+
+# Security scan output (Strix and other raw tool output): never commit
+strix_runs/
+*.sarif
+security-scan-output/

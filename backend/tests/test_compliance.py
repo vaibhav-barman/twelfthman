@@ -71,8 +71,10 @@ def test_age_gate_uses_region_minimum() -> None:
     assert check_age(17, "ZZ").error_code == BookingErrorCode.UNDERAGE
 
 
-def test_unknown_age_is_not_blocked() -> None:
-    assert check_age(None, "MA").allowed
+def test_unknown_age_is_blocked_for_paid_entries() -> None:
+    # Fail closed (SEC-07): without a date of birth the age rule cannot pass.
+    result = check_age(None, "MA")
+    assert not result.allowed and result.error_code == BookingErrorCode.AGE_UNVERIFIED
 
 
 def test_reload_picks_up_config_change(tmp_path, monkeypatch) -> None:
@@ -109,12 +111,13 @@ def test_engine_underage_in_ma_blocked_but_allowed_in_tx() -> None:
     assert _eligibility(eng, "ct_small_5")["UNDERAGE"] is True
 
 
-def test_no_dob_is_not_blocked() -> None:
+def test_no_dob_is_blocked_for_paid_contests() -> None:
     eng = FantasyEngine()
     user = eng.get_user("usr_901")
     user.date_of_birth = None
     user.state = "MA"
-    assert _eligibility(eng, "ct_small_5")["UNDERAGE"] is True
+    assert _eligibility(eng, "ct_small_5")["AGE_UNVERIFIED"] is False
+    assert eng.stage_booking_proposal("usr_901", "ct_small_5") is None
 
 
 def test_user_who_becomes_ineligible_is_refused_at_confirm() -> None:

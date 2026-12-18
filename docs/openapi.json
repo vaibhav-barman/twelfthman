@@ -2420,7 +2420,7 @@
                 }
               }
             },
-            "description": "A different proposal is now pending"
+            "description": "A different proposal is now pending, or the players do not match it"
           },
           "422": {
             "content": {
@@ -2594,7 +2594,7 @@
                 }
               }
             },
-            "description": "A different proposal is now pending"
+            "description": "A different proposal is now pending, or the players do not match it"
           },
           "422": {
             "content": {
@@ -2892,7 +2892,7 @@
                 }
               }
             },
-            "description": "A different proposal is now pending"
+            "description": "A different proposal is now pending, or the players do not match it"
           },
           "422": {
             "content": {

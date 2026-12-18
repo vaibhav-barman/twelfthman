@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Literal
 
 from langchain_core.messages import HumanMessage, SystemMessage
+from langsmith import traceable
 from qdrant_client import QdrantClient
 from qdrant_client.models import Distance, PointStruct
 from rank_bm25 import BM25Okapi
@@ -34,6 +35,10 @@ from backend.models import (
     SubQueries,
 )
 from backend.vector_store import collection_name, ensure_collection, make_qdrant_client
+
+
+def _drop_self(inputs: dict) -> dict:
+    return {k: v for k, v in inputs.items() if k != "self"}
 
 logger = logging.getLogger("twelfthman.rag_pipeline")
 
@@ -224,6 +229,7 @@ class HybridRagPipeline:
     def chunks(self) -> list[PolicyChunk]:
         return list(self._chunks)
 
+    @traceable(run_type="chain", name="rag.decompose_query", process_inputs=_drop_self)
     def decompose_query(
         self, question: str
     ) -> tuple[list[str], list[FallbackAttempt]]:
@@ -249,6 +255,7 @@ class HybridRagPipeline:
             logger.warning("Stage 2 query decomposition fell back to heuristic: %s", exc)
             return _heuristic_sub_queries(question), exc.fallbacks_tried
 
+    @traceable(run_type="retriever", name="rag.hybrid_search_rrf", process_inputs=_drop_self)
     def hybrid_search_rrf(
         self,
         sub_queries: list[str],
@@ -303,6 +310,7 @@ class HybridRagPipeline:
             for cid in sorted_ids
         ]
 
+    @traceable(run_type="chain", name="rag.rerank_chunks", process_inputs=_drop_self)
     def rerank_chunks(
         self,
         question: str,

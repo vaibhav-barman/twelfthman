@@ -69,6 +69,7 @@ from backend.models import (
     SwapRationale,
     UserProfile,
 )
+from backend.observability import ChatTurn, chat_turn
 from backend.rag_pipeline import HybridRagPipeline, get_rag_pipeline
 from backend.semantic_cache import SemanticCache
 from backend.streaming import events_for_node
@@ -288,6 +289,8 @@ class AgentState(TypedDict, total=False):
     cache_state_version: int | None
     complexity: str | None
     generation_tier: str | None
+    # Blocking compliance code (UNDERAGE, REGION_NOT_ALLOWED, ...) for tracing only.
+    compliance_block: str | None
     history: list[dict[str, str]]
     preferences: dict[str, str]
 
@@ -319,6 +322,7 @@ _PER_TURN_DEFAULTS: dict[str, Any] = {
     "cache_state_version": None,
     "complexity": None,
     "generation_tier": None,
+    "compliance_block": None,
 }
 
 
@@ -1266,6 +1270,7 @@ class TwelfthmanAgentGraph:
                     for c in paid_first
                     if c.entry_fee < wanted.entry_fee and blocker(c) is None
                 ]
+                compliance_block = failed.code
                 answer = f"I couldn't book {wanted.name}. {failed.detail}"
                 if cheaper:
                     # Closest paid price first; free only when no paid contest works.
@@ -1276,9 +1281,10 @@ class TwelfthmanAgentGraph:
                         f" You are eligible for {best.name} ({fee}). "
                         f'Say "Book me into the {best.name}" and I will set it up.'
                     )
-                return refuse(answer)
+                return {**refuse(answer), "compliance_block": compliance_block}
 
             why = ""
+            skipped_code: str | None = None
             if not resolution.candidates:
                 why = (
                     f"You didn't name a contest, so I picked {chosen.name}: the lowest-fee "
@@ -1287,6 +1293,7 @@ class TwelfthmanAgentGraph:
             elif chosen.id != candidates[0].id:
                 skipped = blocker(candidates[0])
                 assert skipped is not None
+                skipped_code = skipped.code
                 why = (
                     f"I skipped {candidates[0].name} ({skipped.detail}) and picked "
                     f"{chosen.name}, the next match you're eligible for."
@@ -1370,6 +1377,7 @@ class TwelfthmanAgentGraph:
                 "answer": explanation,
                 "proposal": None,
                 "booking_proposal": proposal,
+                "compliance_block": skipped_code,
                 "sub_queries": [f"Booking eligibility for {chosen.name}"],
                 "citations": [citation],
                 "provider_used": provider_used,
@@ -1524,7 +1532,15 @@ class TwelfthmanAgentGraph:
 
         With `session_id` the turn runs on thread `user_id:session_id` and sees prior
         history. Without one it runs on a throwaway thread (no memory).
+
+        The turn is one LangSmith root run when tracing is on (backend/observability.py).
         """
+        with chat_turn(user_id=user_id, message=message) as turn:
+            yield from self._stream_chat_turn(message, user_id, session_id, turn)
+
+    def _stream_chat_turn(
+        self, message: str, user_id: str, session_id: str | None, turn: ChatTurn
+    ) -> Iterator[StreamStepEvent | ChatResponse]:
         started = time.perf_counter()
         collector = current_collector()
         calls_before = len(collector.llm_calls) if collector is not None else 0
@@ -1620,6 +1636,7 @@ class TwelfthmanAgentGraph:
                 self._cache.put(message, response, user_id=user_id, state_version=version)
             except Exception as exc:
                 logger.warning("semantic cache store failed: %s", exc)
+        turn.finish(response, compliance_block=final.get("compliance_block"))
         yield response
 
     def run_toss_webhook_proposal(
