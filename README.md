@@ -81,6 +81,22 @@ flowchart LR
 
 Setup scripts and everyday commands are in [deploy/README.md](deploy/README.md).
 
+### AWS services used
+
+Everything runs in one region, ap-southeast-2 (Sydney).
+
+| Service | What it does here |
+|---|---|
+| **Amazon EC2** | Two instances on Amazon Linux 2023: a t3.micro frontend (Caddy + nginx) and a t3.small backend (FastAPI). Both use "standard" CPU credits, so there are no burst charges, and both require IMDSv2. |
+| **Elastic IP** | A fixed public IPv4 address for the frontend. The `sslip.io` hostname maps to it, and Let's Encrypt issues the certificate for that name. |
+| **Amazon EBS** | One 20 GB gp3 root volume per instance, encrypted. |
+| **Amazon VPC and security groups** | The default VPC. The frontend group allows only 80 and 443 from the internet. The backend group allows only port 8000, and only from the frontend group. Port 22 is closed. |
+| **AWS IAM** | One role and instance profile per instance. The backend role can read only `/twelfthman/prod/*` parameters. The frontend role is explicitly denied them. Both roles have `AmazonSSMManagedInstanceCore`. |
+| **AWS Systems Manager: Parameter Store** | The JWT secret and the provider and LangSmith API keys, stored as SecureStrings. |
+| **AWS KMS** | Encrypts the SecureString parameters and the EBS volumes, using AWS-managed keys. |
+| **AWS Systems Manager: Session Manager and Run Command** | Shell access and remote commands (deploys, logs) without SSH or key pairs. |
+| **AWS Budgets** | A monthly cost budget that emails at 50%, 80% and 100%. |
+
 ## How it works
 
 ```mermaid
