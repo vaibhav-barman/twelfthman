@@ -5,6 +5,13 @@
 !.env.example
 backend/.env
 !backend/.env.example
+**/.env
+**/.env.*
+!**/.env.example
+strix_runs
+security-scan-output
+*.sarif
+deploy/RESOURCES.local.md
 __pycache__
 *.pyc
 .pytest_cache

@@ -34,7 +34,7 @@ The real IDs are in `deploy/RESOURCES.local.md`, which is git-ignored. Replace e
 | Elastic IP | `<ELASTIC_IP>` (`<EIP_ALLOCATION_ID>`) |
 | Security groups | frontend `<FRONTEND_SG_ID>` (80, 443 public), backend `<BACKEND_SG_ID>` (8000 from frontend SG only) |
 | IAM roles + instance profiles | `twelfthman-backend`, `twelfthman-frontend` |
-| SSM parameters | `/twelfthman/prod/JWT_SECRET`, `GOOGLE_API_KEY`, `GROQ_API_KEY`, `NVIDIA_API_KEY` |
+| SSM parameters | `/twelfthman/prod/JWT_SECRET`, `GOOGLE_API_KEY`, `GROQ_API_KEY`, `NVIDIA_API_KEY`, `LANGSMITH_API_KEY` (optional; tracing is off without it) |
 | Budget | `twelfthman-monthly`: $45/month before credits, emails at 50/80/100% |
 | VPC / subnet / AMI | default `<VPC_ID>` / `<SUBNET_ID>` / AL2023 `<AMI_ID>` |
 
@@ -123,7 +123,8 @@ for n in twelfthman-backend twelfthman-frontend; do
 done
 # 5. Secrets
 aws ssm delete-parameters --region ap-southeast-2 --names /twelfthman/prod/JWT_SECRET \
-  /twelfthman/prod/GOOGLE_API_KEY /twelfthman/prod/GROQ_API_KEY /twelfthman/prod/NVIDIA_API_KEY
+  /twelfthman/prod/GOOGLE_API_KEY /twelfthman/prod/GROQ_API_KEY /twelfthman/prod/NVIDIA_API_KEY \
+  /twelfthman/prod/LANGSMITH_API_KEY
 # 6. Budget (last, so alerts cover the whole teardown)
 aws budgets delete-budget --region us-east-1 --account-id "$(aws sts get-caller-identity --query Account --output text)" --budget-name twelfthman-monthly
 ```
@@ -145,4 +146,5 @@ aws ssm describe-parameters --region ap-southeast-2 --parameter-filters Key=Path
 - At this cost, the 50% and 80% budget emails are expected each month. The 100% email is not.
 - The HTTPS certificate is from Let's Encrypt (Caddy renews it automatically; it is stored in the `caddy_data` Docker volume on the frontend).
 - The backend's public IP is only for outbound internet access (model APIs, image pulls) and changes on every stop and start. Port 8000 is not reachable from the internet.
-- The live demo uses free AI models (Gemini flash-lite first, then Groq and NVIDIA NIM), so some replies can be slow, especially when a free quota is rate-limited. The backend sets `GEMINI_PRIMARY_MODEL` and `GEMINI_SECONDARY_MODEL` to `gemini-3.5-flash-lite`, `LLM_TIMEOUT_SECONDS=10`, `LLM_MAX_RETRIES=0` and `LLM_RETRY_ATTEMPTS=1` in `twelfthman-backend.service`.
+- The live demo uses free AI models (Gemini 3.5 Flash-Lite first, then Groq and NVIDIA NIM), so some replies can be slow, especially when a free quota is rate-limited. The backend sets `GEMINI_PRIMARY_MODEL` and `GEMINI_SECONDARY_MODEL` to `gemini-3.5-flash-lite`, `LLM_TIMEOUT_SECONDS=10`, `LLM_MAX_RETRIES=0` and `LLM_RETRY_ATTEMPTS=1` in `twelfthman-backend.service`.
+- LangSmith tracing runs in the `twelfthman-prod` project with 25% sampling (`LANGSMITH_*` variables in `twelfthman-backend.service`). The daily demo chat budget (150 a day, 25 per IP) is stored in `/var/lib/twelfthman/demo-usage.json`, so it survives the hourly restart.
