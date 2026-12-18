@@ -2,13 +2,13 @@
   <img src="docs/assets/banner.svg" alt="TwelfthMan: AI match-day co-pilot for fantasy cricket" width="100%">
 </p>
 
+<p align="center"><b>An AI match-day co-pilot for fantasy cricket that answers rules questions with citations and never books an entry or swaps a player without your approval.</b></p>
+
 <p align="center">
-  <img src="https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white" alt="Python 3.12">
-  <img src="https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white" alt="FastAPI">
-  <img src="https://img.shields.io/badge/LangGraph-1C3C3C?logo=langchain&logoColor=white" alt="LangGraph">
-  <img src="https://img.shields.io/badge/React_18-20232A?logo=react&logoColor=61DAFB" alt="React 18">
-  <img src="https://img.shields.io/badge/LLMs-Gemini%20%C2%B7%20Groq%20%C2%B7%20NVIDIA%20NIM-4285F4" alt="LLMs: Gemini, Groq, NVIDIA NIM">
-  <img src="https://img.shields.io/badge/license-MIT-green" alt="MIT license">
+  <a href="https://github.com/vaibhav-barman/twelfthman/actions/workflows/ci.yml"><img src="https://github.com/vaibhav-barman/twelfthman/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="License: MIT"></a>
+  <a href="https://github.com/vaibhav-barman/twelfthman/releases/latest"><img src="https://img.shields.io/github/v/release/vaibhav-barman/twelfthman?sort=semver" alt="Latest release"></a>
+  <a href="https://13-239-128-62.sslip.io"><img src="https://img.shields.io/badge/Live_demo-online-1f8a4c" alt="Live demo"></a>
 </p>
 
 <table align="center"><tr>
@@ -19,193 +19,201 @@
   <td align="center" width="20%"><img src="docs/assets/feature-mobile.svg" width="48" alt=""><br><b>Installable PWA</b><br>Works on your phone</td>
 </tr></table>
 
+# TwelfthMan
 
-# TWELFTHMAN: Fantasy Cricket Match-Day Co-Pilot
+TwelfthMan is an AI co-pilot for US/Canada real-money fantasy cricket (India vs Australia T20). It answers rules questions from policy documents with cited sources, and it prepares actions such as booking a contest entry or swapping an injured player. Nothing changes until you click approve.
 
-TWELFTHMAN is an AI co-pilot for US/Canada real-money fantasy cricket (India vs Australia T20). It answers rules questions with cited sources, and it prepares actions such as booking a contest entry or swapping an injured player, but it never changes anything until you approve.
+> **Demo notice:** All match data, rosters, wallets and US/Canada compliance policies in this project are **synthetic** and for demonstration only. Nothing here is legal, tax or financial advice.
 
-> **Demo notice:** All match data, rosters, wallets, and US/Canada compliance policies in this project are **synthetic** and provided for demonstration only. Nothing here is legal, tax, or financial advice.
+## Live demo
 
-## What it does
+**https://13-239-128-62.sslip.io**
 
-| You say | The agent does |
-| :--- | :--- |
-| "What are points for a maiden over?" | Answers from the policy docs, with citations. Nothing changes. |
-| "Book me into the $10 head-to-head" | Checks KYC, region, age, wallet, spots and lock time, then shows a confirm card. The entry is placed only when you click **Confirm booking**. |
-| "Swap out my injured batter" | Finds the best legal replacement and stages it for your approval. |
-| "Who should I captain?" | Gives advisory picks from venue and form data. Read-only. |
+Pick a demo user on the login screen (synthetic users, no password):
 
-`/` is the landing page with the chat widget. `/dashboard` is the match-day operations view (toss center, saved XI, co-pilot drawer, stats panel). The frontend is an installable PWA.
-
-## Quick start
-
-### Docker (recommended)
-
-```bash
-docker compose up --wait
-```
-
-Open http://localhost:8080. No `.env` is needed: it starts in demo mode with in-memory vectors. To turn on the LLMs, put `GOOGLE_API_KEY`, `GROQ_API_KEY` and/or `NVIDIA_API_KEY` in a root `.env`. Without keys the app still runs and degrades gracefully (keyword router, templated swap cards, an honest "AI temporarily unavailable" for Q&A).
-
-With the vector index in a Qdrant service instead of in memory:
-
-```bash
-VECTOR_STORE=qdrant docker compose --profile qdrant up --wait
-```
-
-Stop everything with:
-
-```bash
-docker compose down
-```
-
-### Local development
-
-```bash
-uv venv --python 3.12 .venv
-uv pip install --python .venv/bin/python -r backend/requirements-dev.txt   # runtime deps plus ruff, mypy, pytest
-cp backend/.env.example .env      # optional: add provider keys
-.venv/bin/uvicorn backend.main:app --reload --port 8000
-
-cd frontend && npm install && npm run dev    # http://localhost:5173, proxies /api to :8000
-```
-
-### Demo login
-
-The login screen has two synthetic users. Both sign in with a demo JWT, no password.
-
-| User | Who | Use it for |
+| User | Profile | What to try |
 | :--- | :--- | :--- |
-| `usr_901` | Aarav, Texas, age 27 (born 1999-03-15), KYC verified, $45 wallet | The full flow: booking, injured-player swap |
-| `usr_902` | Maya, Massachusetts, age 20 | Age rules: MA requires 21, so paid contests are blocked |
+| **Aarav** (`usr_901`) | Texas, age 27, KYC verified, $45 wallet | "Book me into the $10 head-to-head": you get a booking card, and the entry is placed only when you click **Confirm booking**. Also try swapping an injured player. |
+| **Maya** (`usr_902`) | Massachusetts, age 20 | Try the same booking: it is blocked, because Massachusetts requires 21+ for paid contests. |
+
+Notes:
+
+- The demo runs on free AI models (Gemini 3.5 Flash-Lite first, then Groq and NVIDIA NIM), so some replies are slow when a free quota is rate-limited.
+- There is a **daily demo limit: 150 chats a day across the whole site and 25 per IP address**. After that, chat replies "Demo limit reached for today" until midnight UTC.
+- The demo users are shared, and the synthetic data resets every hour.
+
+## Why I built it
+
+I wanted to see what it takes to put an AI chatbot in front of a regulated product without letting the model make decisions it shouldn't. In real-money fantasy sports the rules depend on where you are and how old you are: the minimum age is 18, and 21 in Massachusetts. Those rules can't be left to a prompt.
+
+In TwelfthMan they are code. The age and region rules live in `backend/compliance.json`, and Python checks them when an action is proposed and again when you confirm it. The checks **fail closed**: if a profile has no date of birth or an unknown region, paid contests are blocked (`AGE_UNVERIFIED`, `REGION_UNKNOWN`) instead of let through. The LLM only explains the result. It can't book anything, and it can't override a block.
 
 ## Architecture
 
 ```mermaid
+flowchart LR
+    U["Browser / PWA"] -->|"HTTPS"| C
+
+    subgraph FE["Frontend EC2 (t3.micro, Elastic IP)<br/>security group: 80 and 443 public"]
+        C["Caddy<br/>Let's Encrypt cert, HSTS"] --> N["nginx<br/>SPA + /api proxy"]
+    end
+
+    N -->|"private IP :8000"| API
+
+    subgraph BE["Backend EC2 (t3.small)<br/>security group: 8000 from the frontend group only"]
+        API["FastAPI + LangGraph agent"]
+    end
+
+    API --> CH
+    subgraph CH["LLM fallback chain, circuit breaker per provider"]
+        G["Gemini 3.5 Flash-Lite"] --> Q["Groq"] --> V["NVIDIA NIM"]
+    end
+
+    SSM[("SSM Parameter Store<br/>SecureString secrets")] -.->|"read at start by the backend role"| API
+```
+
+- **Same origin.** The SPA and `/api` are served from one host, so the browser makes no cross-origin requests and needs no CORS.
+- **Network.** Only the frontend is public (80/443). Port 8000 on the backend accepts traffic only from the frontend security group.
+- **Access.** No SSH and no key pairs: shell access goes through SSM Session Manager. Both instances require IMDSv2.
+- **Secrets.** API keys and the JWT secret are SecureStrings in SSM Parameter Store. The backend reads them at each start into a root-only in-memory file. The frontend role is explicitly denied.
+- **Cost.** An AWS budget alert emails at 50/80/100% of the monthly limit.
+- **Restarts.** systemd runs every container, so the site comes back after a reboot. An hourly timer restarts the backend to reset the demo data.
+
+Setup scripts and everyday commands are in [deploy/README.md](deploy/README.md).
+
+## How it works
+
+```mermaid
 flowchart TD
-    B["Browser / PWA"] --> N["nginx: SPA + /api proxy"]
-    N --> API["FastAPI /api/v1"]
-    API --> AUTH["JWT auth + rate limit + CSP headers"]
+    M["Chat message"] --> AUTH["JWT auth, rate limits, demo budget"]
     AUTH --> R{"LangGraph intent router"}
-
-    R -->|"READ_ONLY_QA"| PA
-    R -->|"ACTION_PROPOSAL"| PB
-
-    subgraph PA["Path A: read-only, ReadOnlyEngineView"]
-        SC["Semantic cache<br>scoped by user + state_version"] --> CX["Complexity router<br>fast or primary tier"]
-        CX --> RAG["Hybrid RAG: Qdrant dense + BM25<br>RRF, LLM rerank, cited answer"]
-    end
-
-    subgraph PB["Path B: staging only, no write methods"]
-        ENG["Deterministic engine<br>caps, roles, compliance gates"] --> EV["Evidence + proposal card"]
-    end
-
-    EV --> UI["User reviews card"]
-    RAG --> UI
-    UI --> HITL["POST approve-swap / confirm-booking<br>human click"]
-    HITL --> TOK["Single-use HMAC approval token<br>minted only by the API"]
-    TOK --> OP["OperatorAdapter, mock<br>re-checks every rule, then writes"]
-
-    RAG -.-> CHAIN
-    R -.-> CHAIN
-    subgraph CHAIN["LLM chain: retries with jitter + circuit breaker"]
-        G1["Gemini"] --> G2["Gemini flash-lite"] --> GQ["Groq"] --> NV["NVIDIA NIM"]
-    end
+    R -->|"READ_ONLY_QA"| PA["Path A: read-only view<br/>semantic cache, hybrid RAG, cited answer"]
+    R -->|"ACTION_PROPOSAL"| PB["Path B: staging view<br/>deterministic engine, compliance gates, proposal card"]
+    PB --> H["Human clicks Approve / Confirm"]
+    H --> T["Single-use HMAC approval token<br/>minted only by the API handler"]
+    T --> OP["Operator adapter re-checks every rule, then writes"]
 ```
 
-Request path: the browser talks to nginx, which serves the SPA and proxies `/api` to FastAPI. Every request is authenticated and rate limited, then the LangGraph router classifies it as read-only Q&A or an action. Read-only nodes cannot write. Action nodes can only stage a proposal. The write happens in a separate endpoint after a human click, with a single-use token that the operator adapter verifies.
+- **Intent router (LangGraph).** Each message goes to Path A (read-only Q&A) or Path B (an action proposal). Path A nodes get a `ReadOnlyEngineView`. Path B nodes get a staging view that can stage a proposal but has no write methods, so a prompt injection cannot cause a write. Tests assert this.
+- **Hybrid RAG.** Policy docs are chunked by section. The LLM breaks each query into 2–3 sub-queries. Retrieval fuses Qdrant dense vectors (`bge-small-en-v1.5`) with BM25 using reciprocal rank fusion, then an LLM reranks to the top 3. The answer cites each section it uses (`[Source: …]`).
+- **Human in the loop.** Bookings and swaps run in a separate endpoint after your click. That endpoint mints a short-lived, single-use HMAC approval token. The operator adapter verifies it and re-runs every rule (credit cap, roles, wallet, age, region) before writing. Reused, expired, tampered and wrong-action tokens are rejected.
+- **Streaming.** Answers stream over SSE (`/api/v1/chat/stream`). The UI shows which provider and model answered.
+- **Resilience and cost.** A 429 fails over to the next provider immediately. Other transient errors retry with jittered backoff. A circuit breaker skips a dead provider. If every provider fails, the app degrades to a keyword router and templated cards instead of erroring. A semantic cache, scoped to the user and the roster state, serves repeat questions with no LLM call.
 
-## Eval scorecard
+## Evals
 
-The golden set is in `evals/datasets/`. Offline runs need no keys (heuristic router, RRF order without rerank). Live runs use the full pipeline and a Groq then NVIDIA NIM judge (never Gemini, which generates the answers being judged).
+The golden set has **65 cases** (`evals/datasets/`). The numbers below are from the latest live run (2026-12-15, commit `16b3e2c`, file `evals/results/20261215T083137Z-live.json`) and a fresh offline run on 2026-12-18.
 
-Latest live run (final code, 65 cases, 2026-12-15, from `docs/scorecards.md`):
+| metric | live (2026-12-15) | offline (2026-12-18, no keys) |
+|---|---:|---:|
+| retrieval precision@3 | 40.0% | 36.7% |
+| retrieval recall@3 | 98.3% | 93.3% |
+| routing accuracy (mode + subtype) | 100.0% | 89.2% |
+| tool-call correctness | 100.0% | 95.2% |
+| HITL rate (no state change without approval) | 100.0% | 100.0% |
+| evidence on every proposal | 100.0% | 100.0% |
+| faithfulness (LLM judge) | 97.3% | n/a |
+| answer relevance (LLM judge) | 97.2% | n/a |
+| cases | 65 | 65 |
 
-<!-- scorecard:start -->
-| metric | live |
-|---|---:|
-| retrieval precision@3 | 40.0% |
-| retrieval recall@3 | 98.3% |
-| routing accuracy (mode + subtype) | 100.0% |
-| tool-call correctness | 100.0% |
-| HITL rate (no state change without approval) | 100.0% |
-| evidence on every proposal | 100.0% |
-| faithfulness (judge) | 97.3% |
-| answer relevance (judge) | 97.2% |
-| latency p50 / p95 | 5,368 ms / 21,012 ms |
-| avg cost per case | $0.0005 |
-| repeat-question cache hit rate (QA) | 100.0% |
-<!-- scorecard:end -->
+**What these measure.** The evals run at three levels:
+- **Component level:** retrieval precision and recall@3, and router accuracy.
+- **Pipeline level:** tool-call correctness, and whether each proposal carries evidence.
+- **Application level:** whether any state change happened without approval (HITL).
 
-Latest offline run (65 cases, no keys, runs in CI): precision@3 36.7%, recall@3 93.3%, routing 89.2%, tool-call 95.2%, HITL 100%, evidence 100%.
+Answer quality uses the **RAG triad** (context relevance, faithfulness to the retrieved context, answer relevance), scored by an **LLM-as-a-judge**. The judge is Groq, then NVIDIA NIM, and never Gemini, because Gemini writes the answers being judged. The judge was calibrated against hand-labelled cases.
 
-Precision@3 is low by construction: most questions have one or two relevant chunks and the metric always counts three retrieved. Recall@3 is the retrieval number to watch. The offline misses are known gaps in the keyword router, kept on purpose as a baseline. The live run used free-tier keys. Gemini primary allows only 20 requests a day there, so these numbers describe the whole fallback chain, not Gemini primary alone, and latency depends heavily on which providers have quota left: an earlier run with Gemini rate-limited had a p50 of 27 s. The judge scores the 28 policy questions; 14 of its 112 verdicts were null (12 of them context precision) and are excluded from means. Dollar figures are estimates from `backend/pricing.json`.
+Precision@3 is low by construction: most questions have one or two relevant chunks, but the metric always counts three. Recall@3 is the retrieval number to watch. The offline run uses the keyword router and no reranker. It runs in CI, which fails if HITL drops below 100% or routing or retrieval fall below the committed baseline. Full history is in [docs/scorecards.md](docs/scorecards.md).
 
 ```bash
-make eval-offline   # no keys, deterministic metrics, also what CI runs
-make eval           # live: real providers for the system and the judge. By hand only, never CI
-make ci-eval        # fresh offline run in a temp dir, then gate against the committed baseline
+make eval-offline   # no keys, deterministic metrics
+make ci-eval        # offline run + baseline gate (what CI runs)
+make eval           # live providers and judge; by hand only, never in CI
 ```
 
-Results are written to `evals/results/`; per-workstream history is in `docs/scorecards.md`.
+## Observability
 
-## Cost per query
+The backend traces the agent with **LangSmith**:
+- Each chat produces a `chat_turn` trace with child runs for the LangGraph nodes, the RAG stages (query decomposition, hybrid search, rerank) and each provider attempt in the fallback chain.
+- Every trace is tagged with the `route` (Q&A or action), the `provider` and `model` that answered, the semantic `cache` hit or miss, and `age_blocked` (whether the 21+ rule blocked the request).
+- The demo user ID is attached as metadata.
+- An anonymizer redacts API keys, JWTs, approval tokens and `Authorization` headers before anything leaves the server. A test checks this.
+- Tracing is off unless `LANGSMITH_API_KEY` is set, so local runs and CI need no key.
+- Production samples **25%** of chats to stay inside the free plan. Local runs and production send traces to separate LangSmith projects.
 
-Every request records tokens, estimated cost, latency, cache hit, model used and failover hops. `GET /api/v1/metrics` returns a rolling window (`METRICS_WINDOW`, default 500 requests): cache hit rate, p50/p95 latency, average and total cost, token totals, LLM calls, failover hops, model mix and complexity mix. The dashboard's stats panel (`StatsPanel`) shows the same numbers.
+## Security
 
-In the latest live eval the average cost was about $0.0005 per case (175,880 input and 32,759 output tokens over 65 cases, 3.48 LLM calls per case). When Gemini was rate-limited and traffic fell through to reasoning models with longer outputs, it was $0.0014. Repeating a question with no state change was served from the semantic cache with zero new LLM calls. Prices are per-model estimates in `backend/pricing.json`, so treat them as order of magnitude.
+**AI security review (Strix + Claude sub-agents).** The code, a local production-mode stack and the AWS configuration (read-only) were reviewed with:
+- the [Strix](https://github.com/usestrix/strix) AI pentesting agent
+- five Claude sub-agent review tracks: auth, LLM safety, API/web, deployment and dependencies
 
-## Design decisions
+The Strix runs that completed reported no exploitable vulnerability. The issues below came from the manual review tracks, and each was reproduced locally. No issue allowed a booking or swap without approval, a bypass of the age or region rules, or a forged approval token.
 
-- **Intent router plus structural read-only facades.** The LangGraph router sends each message to Path A (read-only) or Path B (staging). Path A nodes get a `ReadOnlyEngineView`, Path B gets `ProposalStagingView` or `BookingStagingView`. None of them has a write method, so a prompt injection cannot cause a write. Tests assert the facades expose no mutation methods.
-- **Semantic cache after the router.** It sits behind the router so an action request can never get a cached answer. Entries match only the same user and the same roster `state_version`, so a cached answer is never served after the state it described has changed.
-- **Complexity router.** Simple read-only questions go to the fast model tier, harder ones to the primary. Live p95 fell from 42 s to 25 s in the run that introduced it, with no quality loss, though provider rate limits also differed between those runs.
-- **Fallback chain.** Gemini, Gemini flash-lite, Groq, NVIDIA NIM. A 429 fails over immediately (retrying a quota error wastes time). Other transient errors (5xx, timeouts) retry with exponential backoff and full jitter. A per-provider circuit breaker opens after repeated failures so a dead provider is skipped, then allows one trial call after a cooldown. If everything fails the app degrades instead of erroring.
-- **Operator adapter and approval tokens.** Contests, wallet, entries and lineup writes belong to an `OperatorAdapter` (a mock here). Each write needs a single-use, short-lived HMAC approval token that only the approve/confirm API handlers mint after a human click. The agent graph cannot mint one.
-- **Compliance gates.** Minimum age by region and the region allow/deny lists come from `backend/compliance.json` and are checked in Python at proposal time and again at confirm time. Maya (MA, 20) is blocked from paid contests because MA requires 21.
-- **Auth, rate limits, CSP.** Demo JWT login, user identity taken from the token only (any `user_id` in a body is ignored), per-user rate limits, and a strict Content-Security-Policy and other security headers. State is per user.
-- **The LLM never does constraint math.** The 100-credit cap, role bounds, max 7 per team, playing-XI status, fees and balances are computed in Python and re-checked on approval. The model writes the explanation only.
+Fixed, each with a regression test:
 
-## Compliance
+- **Provider error leakage:** raw LLM provider errors (which can include request URLs or account details) are replaced with generic labels in API responses and redacted in logs.
+- **HTTPS downgrade:** HSTS on every response, and the `Server` header removed.
+- **Approval integrity:** approving a proposal now uses the proposal's own player IDs, and mismatched IDs are rejected.
+- **Fail-open compliance:** a missing date of birth or an unknown region now blocks paid contests.
+- **Quota abuse:** a daily demo budget, app-wide plus per IP, that survives restarts.
+- **Hardening:** nginx version hidden, a dead proxy route removed, the end-of-life nginx 1.27 image upgraded, and test tooling removed from the production image.
 
-TwelfthMan never takes payments, places entries, or submits lineups automatically. Every write needs explicit human approval: a click on **Approve swap** or **Confirm booking**, which produces the approval token the operator adapter requires. Age and region rules are enforced in code.
+The full report, including what was not tested and the open Low items, is in [docs/security-report.md](docs/security-report.md).
 
-## Project layout
+## Tests
 
-```text
-backend/
-  main.py, config.py, models.py   FastAPI app, settings, all Pydantic schemas
-  agent_graph.py                  LangGraph router and the read-only / staging facades
-  fantasy_engine.py               deterministic rules engine
-  rag_pipeline.py, vector_store.py  4-stage hybrid RAG; memory or Qdrant store
-  llm_factory.py, resilience.py   provider chain, retries, circuit breaker
-  semantic_cache.py, complexity.py, telemetry.py, memory.py, streaming.py
-  approvals.py, operator/         approval tokens, operator adapter (mock)
-  data/, compliance.py, compliance.json   repositories, synthetic data, region rules
-  auth.py, rate_limit.py, security_headers.py
-  policies/, pricing.json, mock_data.json
-  tests/, Dockerfile, requirements*.txt, .env.example
-frontend/                         React + Vite + Tailwind PWA, nginx.conf, Dockerfile
-evals/                            datasets, runner, judge, baseline check, results
-docs/                             plan, specs, scorecards, openapi.json
-docker-compose.yml, Makefile, .github/workflows/ci.yml
-```
+Counts from a run on 2026-12-18:
 
-## Tests and CI
+| suite | command | result |
+|---|---|---|
+| Backend + evals (pytest) | `make test` | 712 passed, 1 skipped |
+| Frontend (vitest) | `cd frontend && npm test` | 85 passed (18 files) |
+| Offline eval gate | `make ci-eval` | no regression against baseline |
+
+`make lint` (ruff) and `make typecheck` (mypy) are clean. CI (`.github/workflows/ci.yml`) runs three jobs on every pull request:
+- `python`: ruff, mypy and pytest
+- `frontend`: build and vitest
+- `eval-offline`
+
+Live evals never run in CI.
+
+## Run locally
 
 ```bash
-make test        # backend and evals pytest
-make lint        # ruff
-make typecheck   # mypy
-cd frontend && npm run build && npm test
-make openapi && make types   # regenerate docs/openapi.json and frontend types
+docker compose up --wait        # http://localhost:8080, demo mode, no .env needed
+docker compose down
 ```
 
-`PY` defaults to `.venv/bin/python`; override with `make test PY=/path/to/python`. CI (`.github/workflows/ci.yml`) runs three jobs on every pull request: `python` (ruff, mypy, pytest), `frontend` (build, vitest) and `eval-offline` (`make ci-eval`, which fails if HITL drops below 100% or routing or retrieval fall below the committed baseline). Live evals are never run in CI.
+To turn on the LLMs, put `GOOGLE_API_KEY`, `GROQ_API_KEY` and/or `NVIDIA_API_KEY` in a root `.env`. All settings are listed in [backend/.env.example](backend/.env.example). Without keys the app still runs in degraded mode. To keep vectors in Qdrant instead of in memory, run `VECTOR_STORE=qdrant docker compose --profile qdrant up --wait`.
 
-## API docs
+Without Docker:
 
-Run the backend locally and open http://127.0.0.1:8000/docs (Swagger UI, dev only; not proxied by nginx in Compose). The committed OpenAPI spec is `docs/openapi.json`; the frontend types in `frontend/src/api.generated.ts` are generated from it. Main routes under `/api/v1`: `auth/demo-login`, `state`, `chat`, `chat/stream`, `approve-swap`, `contests`, `confirm-booking`, `cancel-booking`, `webhooks/toss`, `simulate-toss`, `compliance/config`, `metrics`, `health/llm`, `reset`. `GET /health` is the liveness probe.
+```bash
+uv venv --python 3.12 .venv
+uv pip install --python .venv/bin/python -r backend/requirements-dev.txt
+cp backend/.env.example .env      # optional: add provider keys
+.venv/bin/uvicorn backend.main:app --reload --port 8000
+cd frontend && npm install && npm run dev    # http://localhost:5173, proxies /api to :8000
+```
+
+Swagger UI is at http://127.0.0.1:8000/docs (dev only). The committed OpenAPI spec is [docs/openapi.json](docs/openapi.json).
+
+## Deploy
+
+The live site runs on two EC2 instances in ap-southeast-2. Docker and systemd run the containers, and first-boot user-data scripts set the instances up. Setup, updates, logs, costs and teardown are in [deploy/README.md](deploy/README.md).
+
+Release images are published to GitHub Container Registry on every `v*` tag:
+- `ghcr.io/vaibhav-barman/twelfthman-backend`
+- `ghcr.io/vaibhav-barman/twelfthman-frontend`
+
+## Tech stack
+
+- **Backend:** Python 3.12, FastAPI, LangGraph / LangChain, Pydantic, slowapi, PyJWT
+- **LLMs:** Gemini 3.5 Flash-Lite, Groq and NVIDIA NIM
+- **Retrieval:** Qdrant or in-memory vectors, fastembed (`bge-small-en-v1.5`), BM25, RRF
+- **Frontend:** React 18, Vite, Tailwind, TypeScript, an installable PWA
+- **Observability and evals:** LangSmith, a custom eval runner and an LLM-as-a-judge
+- **Infrastructure:** Docker, nginx, Caddy (Let's Encrypt), AWS EC2, SSM Parameter Store and Session Manager, GitHub Actions, GHCR
 
 ## License
 
