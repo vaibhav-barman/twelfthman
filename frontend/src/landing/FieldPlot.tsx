@@ -1,14 +1,18 @@
 import { Mark } from './Mark'
 
-// Positions are percentages of a square plot, seven fielders evenly set around the pitch.
+// The eight blocking checks in FantasyEngine.check_booking_eligibility, with the same labels
+// the booking card shows (test_landing_checks.py keeps them in step). Positions are
+// percentages of a square plot: eight fielders evenly set around the pitch, turned 22.5°
+// so the twelfth man's run in from the bottom right passes between two of them.
 const FIELDERS = [
-  { x: 46, y: 11, label: 'KYC', note: 'ID verified' },
-  { x: 73, y: 24, label: 'Wallet', note: 'fee covered' },
-  { x: 79.5, y: 53, label: 'Spots', note: 'room left' },
-  { x: 61, y: 76, label: 'Lock time', note: 'still open' },
-  { x: 31, y: 76, label: 'Entry limit', note: 'under the cap' },
-  { x: 12.5, y: 53, label: 'Your XI', note: 'valid team' },
-  { x: 19, y: 24, label: 'State', note: 'allowed there' },
+  { x: 33, y: 16, label: 'Entries open', note: 'before match lock' },
+  { x: 59, y: 16, label: 'Identity verified', note: 'KYC for paid play' },
+  { x: 73.7, y: 34.1, label: 'Location eligible', note: 'your state allows it' },
+  { x: 73.7, y: 57.9, label: 'Age eligible', note: '18+, 21+ in MA' },
+  { x: 57.5, y: 74.6, label: 'Spots available', note: 'contest not full' },
+  { x: 34.5, y: 74.6, label: 'Entry limit', note: 'under your max' },
+  { x: 18.3, y: 57.9, label: 'Wallet balance', note: 'covers the fee' },
+  { x: 18.3, y: 34.1, label: 'Saved XI valid', note: 'credits, roles, teams' },
 ]
 
 export function FieldPlot() {
@@ -16,7 +20,7 @@ export function FieldPlot() {
     <figure className="mx-auto w-full max-w-[520px]">
       <div
         role="img"
-        aria-label="A cricket field where seven fielders are the seven checks run on every booking: KYC, state, wallet, spots, lock time, entry limit and your saved XI. Twelfthman waits outside the boundary."
+        aria-label="A cricket field where eight fielders are the eight checks run on every booking: entries open, identity verified, location eligible, age eligible, spots available, entry limit, wallet balance and saved XI valid. Twelfthman waits outside the boundary."
         className="relative aspect-square w-full"
       >
         <svg
@@ -37,8 +41,8 @@ export function FieldPlot() {
           <ellipse
             cx="46"
             cy="46"
-            rx="21"
-            ry="25"
+            rx="15"
+            ry="17.5"
             className="stroke-tm-muted"
             strokeWidth="0.25"
             strokeDasharray="0.9 1.4"
@@ -55,7 +59,7 @@ export function FieldPlot() {
           <path d="M41.5 36.5h9M41.5 55.5h9" className="stroke-tm-muted" strokeWidth="0.3" />
           {/* The twelfth man's run onto the field. */}
           <path
-            d="M87 87.5C76 85 62 68 53.5 57"
+            d="M87 87.5C82 80 66 68 53.5 57"
             className="plot-twelfth stroke-tm-accent"
             strokeWidth="0.5"
             strokeDasharray="1.6 1.4"
@@ -84,12 +88,14 @@ export function FieldPlot() {
             style={{ left: `${f.x}%`, top: `calc(${f.y}% - 6px)` }}
           >
             <div
-              className="plot-fielder flex flex-col items-center whitespace-nowrap leading-tight"
+              className="plot-fielder flex flex-col items-center text-center leading-tight"
               style={{ animationDelay: `${0.25 + i * 0.07}s` }}
             >
               <span className="h-3 w-3 rounded-full border-2 border-tm-ink bg-white" />
-              <span className="mt-1.5 text-xs font-semibold sm:text-sm">{f.label}</span>
-              <span className="hidden text-xs text-tm-muted sm:block">{f.note}</span>
+              <span className="mt-1.5 w-[4.5rem] text-[11px] font-semibold sm:w-auto sm:whitespace-nowrap sm:text-sm">
+                {f.label}
+              </span>
+              <span className="hidden whitespace-nowrap text-xs text-tm-muted sm:block">{f.note}</span>
             </div>
           </div>
         ))}
@@ -108,7 +114,7 @@ export function FieldPlot() {
         </div>
       </div>
       <figcaption className="mt-6 text-center text-sm text-tm-muted">
-        Every booking has to clear seven checks in code, then waits for your Confirm.
+        Every booking has to clear eight checks in code, then waits for your Confirm.
       </figcaption>
     </figure>
   )
